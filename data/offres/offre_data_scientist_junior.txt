@@ -1,0 +1,23 @@
+Offre d'emploi fictive (test) — Data Scientist Junior
+
+Entreprise : DataNova (entreprise fictive), Casablanca
+
+Missions :
+- Préparer et nettoyer des jeux de données issus de plusieurs sources
+- Construire et évaluer des modèles de Machine Learning (classification, régression)
+- Présenter les résultats aux équipes métier à l'aide de tableaux de bord
+
+Compétences requises :
+- Python (Pandas, NumPy, scikit-learn)
+- SQL
+- Statistiques et Machine Learning
+
+Compétences souhaitées :
+- NLP
+- Power BI ou Tableau
+- Git
+
+Profil :
+- Diplôme d'ingénieur ou Master en data science, informatique ou statistiques
+- Première expérience (stage de 6 mois minimum) en data science
+- Français et anglais courants

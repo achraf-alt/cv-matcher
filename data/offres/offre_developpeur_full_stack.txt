@@ -1,0 +1,24 @@
+Offre d'emploi fictive (test) — Développeur Full-Stack
+
+Entreprise : WebLab (entreprise fictive), Rabat
+
+Missions :
+- Développer des applications web de bout en bout (front-end et back-end)
+- Concevoir des API REST
+- Participer aux revues de code et au déploiement
+
+Compétences requises :
+- JavaScript / TypeScript
+- React
+- Node.js
+- Bases de données (MongoDB ou PostgreSQL)
+
+Compétences souhaitées :
+- Docker
+- Tests automatisés (Jest)
+- CI/CD
+
+Profil :
+- Bac+3 minimum en informatique
+- 2 ans d'expérience en développement web
+- Français courant, anglais technique
