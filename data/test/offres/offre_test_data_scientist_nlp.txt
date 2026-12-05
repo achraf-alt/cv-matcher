@@ -1,0 +1,17 @@
+Offre d'emploi fictive (jeu de test) - Data Scientist NLP, Startup fictive, Marrakech
+
+Missions :
+- Développer des modèles d'apprentissage automatique pour analyser des avis clients
+- Mettre en place des traitements de langage naturel (classification, extraction d'entités)
+- Présenter les résultats aux équipes produit
+
+Compétences requises :
+- Python
+- Machine Learning
+- NLP
+- SQL
+
+Compétences souhaitées :
+- Docker
+
+Profil : 1 à 3 ans d'expérience. Master en data science ou école d'ingénieur. Français et anglais.

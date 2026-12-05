@@ -1,0 +1,4 @@
+**Adéquation :** score de 68/100 indique une adéquation raisonnable au poste de Data Scientist Junior.  
+**Points forts :** maîtrise de Python, Pandas, scikit-learn, SQL, Machine Learning, NLP, Power BI et expérience de 6 mois en prédiction du churn avec XGBoost.  
+**Points de vigilance :** absence des compétences requises NumPy et Statistiques, et le diplôme d’ingénieur n’est pas encore obtenu.  
+**Recommandation :** poursuivre le stage et acquérir les compétences manquantes avant la validation du diplôme.

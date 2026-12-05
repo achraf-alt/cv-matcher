@@ -1,0 +1,322 @@
+/* =====================================================================
+   Analyseur de CV — feuille de style (chargée par app.py : launch(css_paths=...))
+   Les couleurs passent par des variables CSS : le bloc ".dark" les remplace
+   en mode sombre, ce qui garde tous les éléments lisibles dans les deux modes.
+   ===================================================================== */
+
+/* ---------- Couleurs (mode clair) ---------- */
+:root {
+  --emsi-vert: #1E7B3C;
+  --emsi-bleu: #1F3864;
+
+  /* Échelle du score (jauge, pastille, tableau) */
+  --score-faible: #c62828;
+  --score-moyen: #b45309;
+  --score-bon: #1E7B3C;
+  --piste-jauge: #e5e7eb;
+  --barre-fin: #1F3864;
+
+  /* Badges de compétences : fond léger + texte foncé */
+  --chip-vert-fond: rgba(30, 123, 60, 0.12);   --chip-vert-texte: #17612f;  --chip-vert-bord: rgba(30, 123, 60, 0.35);
+  --chip-orange-fond: rgba(217, 119, 6, 0.13); --chip-orange-texte: #92400e; --chip-orange-bord: rgba(217, 119, 6, 0.4);
+  --chip-rouge-fond: rgba(198, 40, 40, 0.1);   --chip-rouge-texte: #b42318; --chip-rouge-bord: rgba(198, 40, 40, 0.35);
+  --chip-gris-fond: rgba(100, 116, 139, 0.12); --chip-gris-texte: #475569;  --chip-gris-bord: rgba(100, 116, 139, 0.35);
+
+  --info-fond: rgba(31, 56, 100, 0.06);
+  --info-bord: #1F3864;
+
+  --icone-accent: #1E7B3C;   /* icônes des titres */
+  --rang-bleu: #1F3864;
+  --rang-gris: #64748b;      /* chiffre blanc sur ce gris : 4.8:1 (au lieu de 2.6:1 avec #94a3b8) */
+}
+
+/* ---------- Couleurs (mode sombre) : versions plus claires ---------- */
+.dark {
+  --score-faible: #ff7b72;
+  --score-moyen: #fbbf24;
+  --score-bon: #4ade80;
+  --piste-jauge: #374151;
+  --barre-fin: #5b8def;
+
+  --chip-vert-fond: rgba(74, 222, 128, 0.14);   --chip-vert-texte: #86efac;  --chip-vert-bord: rgba(74, 222, 128, 0.35);
+  --chip-orange-fond: rgba(251, 191, 36, 0.14); --chip-orange-texte: #fcd34d; --chip-orange-bord: rgba(251, 191, 36, 0.4);
+  --chip-rouge-fond: rgba(255, 123, 114, 0.14); --chip-rouge-texte: #fca5a5; --chip-rouge-bord: rgba(255, 123, 114, 0.4);
+  --chip-gris-fond: rgba(148, 163, 184, 0.14);  --chip-gris-texte: #cbd5e1;  --chip-gris-bord: rgba(148, 163, 184, 0.35);
+
+  --info-fond: rgba(91, 141, 239, 0.12);
+  --info-bord: #5b8def;
+
+  --icone-accent: #4ade80;
+  --rang-bleu: #3b6fd6;
+  --rang-gris: #64748b;
+}
+
+/* ---------- En-tête : bandeau dégradé vert -> bleu ---------- */
+.entete {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 22px 28px;
+  border-radius: 16px;
+  background: linear-gradient(120deg, var(--emsi-vert) 0%, #1a5e45 45%, var(--emsi-bleu) 100%);
+  box-shadow: 0 6px 20px rgba(31, 56, 100, 0.25);
+}
+.entete-logo svg { width: 68px; height: 68px; display: block; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.25)); }
+.entete h1 { color: #ffffff !important; margin: 0 !important; font-size: 1.8rem !important; font-weight: 700 !important; line-height: 1.2 !important; }
+.entete p { color: rgba(255, 255, 255, 0.9) !important; margin: 4px 0 12px !important; font-size: 1rem !important; }
+.badges { display: flex; flex-wrap: wrap; gap: 8px; }
+.badge {
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  color: #ffffff;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+/* ---------- Cartes (ombre légère, coins arrondis) ---------- */
+.carte {
+  background: var(--block-background-fill);
+  border: 1px solid var(--block-border-color);
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 6px 16px rgba(0, 0, 0, 0.05);
+  padding: 20px 22px !important;
+  color: var(--body-text-color);
+}
+.dark .carte { box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45); }
+
+/* Gradio 6 applique elem_classes à DEUX éléments imbriqués (le bloc et sa zone de texte) :
+   on neutralise la copie intérieure pour éviter une "carte dans la carte". */
+.carte .carte,
+.info-appels .info-appels {
+  border: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  min-height: 0;
+}
+.carte h3 + .sous-titre { margin: -10px 0 12px !important; font-size: 0.88rem; color: var(--body-text-color-subdued); }
+.carte h3 { margin: 0 0 14px !important; font-size: 1.05rem !important; font-weight: 600 !important; color: var(--body-text-color) !important; }
+.vide-centre { text-align: center; color: var(--body-text-color-subdued); padding: 36px 20px !important; }
+
+/* ---------- Icônes Lucide (SVG inline, couleur = celle du texte grâce à stroke="currentColor") ---------- */
+.icone { width: 1.15em; height: 1.15em; flex: none; vertical-align: -0.2em; }
+/* Gradio recolore tous les éléments du HTML (règle ".prose *") : les tracés de l'icône
+   doivent hériter la couleur de leur <svg>, sinon currentColor redevient la couleur du texte. */
+.icone * { color: inherit; }
+
+/* Titre de section au-dessus d'un champ (icône + texte) */
+.titre-section {
+  display: flex; align-items: center; gap: 8px;
+  font-weight: 600; font-size: 0.95rem; color: var(--body-text-color);
+  margin: 2px 0 -4px;
+}
+.titre-section .icone { color: var(--icone-accent); width: 18px; height: 18px; }
+.titre-icone { display: flex; align-items: center; gap: 8px; }
+.titre-icone .icone { color: var(--icone-accent); }
+
+/* ---------- Carte "Comment ça marche" ---------- */
+.etape { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--block-border-color); }
+.etape:last-of-type { border-bottom: none; }
+.etape-icone {
+  flex: none; width: 42px; height: 42px; border-radius: 10px;
+  display: grid; place-items: center;
+  background: var(--chip-vert-fond); color: var(--icone-accent);
+}
+.etape-icone .icone { width: 22px; height: 22px; color: var(--icone-accent); }
+.etape-num {
+  display: block; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--body-text-color-subdued);
+}
+.etape-detail { display: block; color: var(--body-text-color-subdued); font-size: 0.88rem; }
+.note { margin: 12px 0 0 !important; font-size: 0.85rem; color: var(--body-text-color-subdued); }
+
+/* ---------- Carte de progression pendant l'analyse ---------- */
+.carte-etat { display: flex; align-items: center; gap: 18px; }
+.etat-texte { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.spinner {
+  display: inline-block;  /* un <span> est "en ligne" par défaut : il ignorerait width et height */
+  flex: none; width: 34px; height: 34px; border-radius: 50%;
+  /* Un côté par propriété : Gradio réécrit le CSS, et un raccourci contenant var() suivi d'une
+     sous-propriété (ex. border-color puis border-top-color) est alors perdu. */
+  border-width: 3px;
+  border-style: solid;
+  border-top-color: var(--emsi-vert);
+  border-right-color: var(--piste-jauge);
+  border-bottom-color: var(--piste-jauge);
+  border-left-color: var(--piste-jauge);
+  animation: tourner 0.9s linear infinite;
+}
+@keyframes tourner { to { transform: rotate(360deg); } }
+
+/* ---------- Jauge circulaire du score ---------- */
+.niveau-faible { --couleur: var(--score-faible); }
+.niveau-moyen  { --couleur: var(--score-moyen); }
+.niveau-bon    { --couleur: var(--score-bon); }
+
+.carte-score { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; }
+.jauge {
+  flex: none;
+  width: 150px; height: 150px; border-radius: 50%;
+  /* L'anneau : la couleur occupe "valeur" % du cercle, la piste grise le reste */
+  background: conic-gradient(var(--couleur) calc(var(--valeur) * 1%), var(--piste-jauge) 0);
+  display: grid; place-items: center;
+}
+.jauge-centre {
+  width: 118px; height: 118px; border-radius: 50%;
+  background: var(--block-background-fill);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.jauge-nombre { font-size: 2.3rem; font-weight: 800; line-height: 1; color: var(--couleur); }
+.jauge-sur { font-size: 0.85rem; color: var(--body-text-color-subdued); margin-top: 4px; }
+
+.score-details { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 12px; }
+.pastille {
+  align-self: flex-start;
+  display: inline-block;
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--couleur);
+  background: color-mix(in srgb, var(--couleur) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--couleur) 45%, transparent);
+}
+.sous-score-ligne { display: flex; justify-content: space-between; font-size: 0.88rem; margin-bottom: 5px; gap: 10px; }
+.barre { height: 8px; background: var(--piste-jauge); border-radius: 999px; overflow: hidden; }
+.barre-remplie { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--emsi-vert), var(--barre-fin)); }
+
+/* Explication d'une partie du score, sous sa barre */
+.detail-partie { display: block; font-size: 0.78rem; color: var(--body-text-color-subdued); margin-top: -6px; }
+
+/* Alerte discrète (instruction suspecte dans le CV) */
+.alerte-discrete {
+  flex-basis: 100%;
+  margin: 4px 0 0 !important;
+  font-size: 0.82rem;
+  color: var(--chip-rouge-texte);
+  border-left: 3px solid var(--chip-rouge-bord);
+  padding-left: 8px;
+}
+
+/* Avertissement de la vérification automatique sous un feedback / une synthèse */
+.carte-texte blockquote {
+  margin: 16px 0 0 !important;
+  padding: 8px 12px !important;
+  border-left: 3px solid var(--chip-orange-bord) !important;
+  background: var(--chip-orange-fond) !important;
+  font-size: 0.85rem;
+  color: var(--body-text-color) !important;
+}
+
+/* ---------- Badges de compétences ("chips") ---------- */
+.groupe { margin-bottom: 14px; }
+.groupe:last-child { margin-bottom: 0; }
+.groupe-titre {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 0.85rem; font-weight: 600; margin-bottom: 7px; color: var(--body-text-color-subdued);
+}
+.groupe-titre .icone { width: 16px; height: 16px; }
+.titre-presente .icone  { color: var(--chip-vert-texte); }
+.titre-proche .icone    { color: var(--chip-orange-texte); }
+.titre-requise .icone   { color: var(--chip-rouge-texte); }
+.titre-souhaitee .icone { color: var(--chip-gris-texte); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  display: inline-block;
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.5;
+  border: 1px solid transparent;
+}
+.chip-presente { background: var(--chip-vert-fond);   color: var(--chip-vert-texte);   border-color: var(--chip-vert-bord); }
+.chip-proche   { background: var(--chip-orange-fond); color: var(--chip-orange-texte); border-color: var(--chip-orange-bord); }
+.chip-requise  { background: var(--chip-rouge-fond);  color: var(--chip-rouge-texte);  border-color: var(--chip-rouge-bord); }
+.chip-souhaitee{ background: var(--chip-gris-fond);   color: var(--chip-gris-texte);   border-color: var(--chip-gris-bord); }
+.chip-vide { color: var(--body-text-color-subdued); font-style: italic; font-size: 0.85rem; }
+
+/* ---------- Feedback / synthèse (gr.Markdown dans une carte) ---------- */
+.carte-texte { min-height: 80px; }
+.carte-texte h2 { margin-top: 0 !important; font-size: 1.15rem !important; }
+.carte-texte h3 { font-size: 1rem !important; color: var(--emsi-vert) !important; margin-top: 18px !important; }
+.dark .carte-texte h3 { color: var(--score-bon) !important; }
+
+/* ---------- Tableau de classement (HTML) ---------- */
+table.classement {
+  width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 0.92rem; margin: 0;
+  padding: 0 !important; border: none !important; box-shadow: none !important;
+}
+/* Gradio dessine un cadre sur les lignes (<tr>) des tableaux : on le retire */
+table.classement thead, table.classement tbody, table.classement tr { border: none !important; }
+table.classement th {
+  text-align: left; font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--body-text-color-subdued); background: transparent;
+  padding: 10px 12px; border: none; border-bottom: 2px solid var(--block-border-color);
+}
+table.classement td {
+  padding: 12px; border: none; border-bottom: 1px solid var(--block-border-color);
+  vertical-align: middle; overflow-wrap: anywhere; background: transparent; color: var(--body-text-color);
+}
+table.classement tr:last-child td { border-bottom: none; }
+table.classement td.rang { text-align: center; }
+/* Rang dans un petit cercle : vert pour le 1er, bleu pour le 2e, gris pour les suivants */
+.rang-cercle {
+  display: inline-grid; place-items: center;
+  width: 30px; height: 30px; border-radius: 50%;
+  font-weight: 700; font-size: 0.9rem; color: #ffffff;
+}
+.rang-premier  { background: var(--emsi-vert); }
+.rang-deuxieme { background: var(--rang-bleu); }
+.rang-suivant  { background: var(--rang-gris); }
+.fichier { display: block; color: var(--body-text-color-subdued); font-size: 0.78rem; margin-top: 2px; }
+
+/* ---------- Bouton principal ---------- */
+.bouton-principal {
+  min-height: 52px !important;
+  font-size: 1.08rem !important;
+  font-weight: 700 !important;
+  color: #ffffff !important;
+  border: none !important;
+  background: linear-gradient(90deg, var(--emsi-vert), #1a5e45 55%, var(--emsi-bleu)) !important;
+  box-shadow: 0 4px 14px rgba(30, 123, 60, 0.3);
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+.bouton-principal:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(30, 123, 60, 0.4); }
+
+/* Icônes des boutons : un bouton Gradio n'accepte que du texte, donc l'icône Lucide est ajoutée
+   avant le texte (::before). Le SVG sert de "masque" et la couleur est currentColor (celle du texte).
+   La variable --icone-bouton (image de l'icône) est fournie par app.py (variables_icones_boutons). */
+#bouton-analyser::before,
+#bouton-classer::before,
+#bouton-synthese::before {
+  content: "";
+  display: inline-block;
+  width: 1.25em; height: 1.25em;
+  margin-right: 0.5em;
+  vertical-align: -0.25em;
+  background-color: currentColor;
+  -webkit-mask: var(--icone-bouton) center / contain no-repeat;
+          mask: var(--icone-bouton) center / contain no-repeat;
+}
+/* ---------- Estimation des appels LLM ---------- */
+.info-appels {
+  font-size: 0.88rem;
+  padding: 8px 12px !important;
+  border-radius: 10px;
+  background: var(--info-fond);
+  border-left: 3px solid var(--info-bord);
+}
+
+/* ---------- Pied de page ---------- */
+.pied {
+  text-align: center;
+  padding: 18px 10px 6px;
+  margin-top: 8px;
+  border-top: 1px solid var(--block-border-color);
+  color: var(--body-text-color-subdued);
+  font-size: 0.86rem;
+}
+.pied strong { color: var(--body-text-color); }

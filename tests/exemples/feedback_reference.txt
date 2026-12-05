@@ -1,0 +1,15 @@
+### Votre score  
+Le score de 68/100 résulte d’une combinaison de 50 % de similarité globale du texte et de 50 % de couverture des compétences, les compétences requises étant comptées deux fois. Il indique une bonne adéquation globale, même si quelques exigences restent à renforcer. Il reflète donc votre adéquation globale avec le poste, à améliorer sur les points manquants.  
+
+### Vos points forts pour cette offre  
+Votre stage de six mois en data science chez Entreprise fictive, où vous avez prédit le churn client avec XGBoost, démontre une expérience concrète en machine learning. Ce stage de six mois répond exactement à la durée requise de six mois minimum. Vous maîtrisez Python, Pandas, scikit‑learn, SQL, Machine Learning, NLP et Power BI, compétences directement alignées avec les exigences du poste. Votre formation en IA et données, prévue 2026, apporte une solide base.  
+
+### Compétences à développer  
+**Manquantes (requises)** : NumPy, Statistiques – suivez un cours en ligne sur la manipulation de tableaux NumPy et un module de statistique appliquée aux données. Pour les statistiques, choisissez un cours axé sur l’analyse descriptive et les tests d’hypothèses.  
+**Souhaitées (non requises)** : Tableau, Git – pratiquez Tableau via un projet de visualisation et initiez‑vous à Git en suivant un tutoriel de versioning ou en contribuant à un dépôt open‑source.  
+
+### Conseils pour votre CV  
+- Reformulez la description du stage en insistant sur le développement du modèle XGBoost et la résolution du problème de churn.  
+- Mettez en avant votre expertise Power BI et NLP dans une phrase concise, par exemple « Expertise en visualisation avec Power BI et en traitement du langage naturel ».  
+- Utilisez des verbes d’action et structurez vos expériences sous forme de puces courtes pour maximiser la lisibilité.  
+- Ces ajustements augmenteront votre attractivité.

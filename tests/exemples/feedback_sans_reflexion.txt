@@ -1,0 +1,19 @@
+### Votre score  
+Le score de 68/100 combine deux éléments : une similarité globale des textes à 69,4/100 et une couverture des compétences à 66,7/100. La moitié du score (50 %) est attribuée à la couverture des compétences requises, comptée deux fois. Cela signifie que vous maîtrisez la majorité des compétences techniques attendues, mais quelques-uns des outils ou concepts clés manquent encore.
+
+### Vos points forts pour cette offre  
+Vous avez une solide expérience pratique en stage de six mois sur la prédiction du churn client, utilisant XGBoost et Python. Votre formation en IA et sciences des données (en cours) et votre maîtrise de Python, Pandas, scikit-learn, SQL, Machine Learning, NLP et Power BI correspondent étroitement aux compétences requises. Vous avez également une bonne base en visualisation et en modélisation, ce qui est un atout majeur pour un poste de Data Scientist Junior.
+
+### Compétences à développer  
+**Compétences requises manquantes** :  
+- *NumPy* : Suivez un cours en ligne sur la manipulation d’arrays (ex. : cours Python sur Coursera ou Udemy).  
+- *Statistiques* : Pratiquez avec des exercices sur la distribution, les tests d’hypothèses via des tutoriels gratuits (ex. : Khan Academy).  
+
+**Compétences souhaitées manquantes** :  
+- *Tableau* : Réalisez un projet personnel de visualisation interactive avec des données publiques (ex. : dataset Titanic sur Kaggle).  
+- *Git* : Commencez un dépôt GitHub pour votre projet de prédiction du churn et suivez un tutoriel sur le versioning (ex. : GitHub Learning Lab).  
+
+### Conseils pour votre CV  
+- Remplacez "Prédiction du churn client avec XGBoost" par "Développement d’un modèle de prédiction du churn client (60 % de précision) avec XGBoost, intégrant des features engineering via Pandas".  
+- Ajoutez une ligne "Compétences complémentaires" pour mentionner NumPy (apprentissage en cours) et Git (projet GitHub en cours).  
+- Reformulez "Stage Data Science" en "Stage Data Scientist Junior – Entreprise fictive (6 mois)" pour aligner votre titre sur l’offre.

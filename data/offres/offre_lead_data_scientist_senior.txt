@@ -1,0 +1,17 @@
+Offre d'emploi fictive (test) - Lead Data Scientist (Senior), Banque fictive
+
+Missions :
+- Encadrer une équipe de data scientists
+- Concevoir des modèles de machine learning et de deep learning en production
+- Définir les bonnes pratiques MLOps
+
+Compétences requises :
+- Python, Machine Learning, Deep Learning
+- Spark
+- Management d'équipe
+
+Compétences souhaitées :
+- MLOps
+
+Profil : au moins 7 ans d'expérience en data science, dont une expérience d'encadrement. Doctorat ou diplôme
+d'ingénieur. Français et anglais courants.

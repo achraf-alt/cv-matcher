@@ -115,7 +115,9 @@ Effet sur l'extraction : le poste est maintenant « **Stage** Data Science » (t
 - **Un seul tirage par version** à température 0,3 : les écarts entre V2 et V3 sont en partie aléatoires. Une évaluation solide demanderait plusieurs tirages par version (coûteux avec le quota gratuit d'environ 50 requêtes par jour).
 - Vérification manuelle par une seule personne ; la frontière entre ⚠️ et ✅ reste subjective.
 
-## 7. Perspectives (non implémentées)
+## 7. Perspectives (au moment des versions 1 à 3)
+
+*La vérification automatique décrite ci-dessous a depuis été implémentée (`verification.py`) : voir la section 8.*
 
 - **Vérification automatique après génération** (piste principale) : les tests montrent que ni les règles du prompt ni les données explicites ne garantissent l'absence d'hallucination. Une étape de contrôle **en code Python**, après la génération et avant l'affichage, rendrait la garantie indépendante du LLM :
   - comparer le texte généré aux données structurées : si `statut_diplome` vaut « non précisé », rechercher les expressions « en cours », « pas encore obtenu », « non obtenu » ; si l'offre ne mentionne ni stage, ni CDI, ni alternance, rechercher ces mots ;
@@ -125,3 +127,43 @@ Effet sur l'extraction : le poste est maintenant « **Stage** Data Science » (t
 - Passer la température de rédaction à 0 pour réduire la variabilité, au prix d'un texte moins naturel.
 - Reformuler le champ pour éviter l'ambiguïté de la synthèse : par exemple `"statut_diplome": "diplôme cité, statut (obtenu / en cours) non précisé"`.
 - Évaluer sur plusieurs paires et plusieurs tirages par version.
+
+## 8. Vérification automatique sur les 3 paires de démonstration (05/12/2026)
+
+*Offre `offre_data_scientist_junior` ; CV `cv_test_data_scientist` (bonne adéquation, 81,4/100), `cv_junior_sans_experience`
+(moyenne, 52,6/100), `cv_test_developpeur_web` (faible, 10,0/100). 6 textes générés (3 feedbacks + 3 synthèses, 6 appels),
+puis relus par `verification.verifier_texte_genere` (0 appel) et vérifiés à la main face au CV et à l'offre.*
+
+### Défauts trouvés à la relecture manuelle, détectés ou non par le vérificateur
+
+| Texte | Défaut | Détecté automatiquement ? |
+|---|---|---|
+| Bonne — synthèse | « formation en cours » alors que le CV indique seulement « 2026 » | oui (règle 1 : statut du diplôme) |
+| Moyenne — feedback | `score_plafonne: false` recopié tel quel (nom d'un champ des données) | oui (règle 5, ajoutée après ce cas) |
+| Faible — feedback | « votre profil est similaire à celui recherché » alors que la partie profil vaut 19,9/100 | oui (règle 6, ajoutée après ce cas) |
+| Faible — feedback | « aucune compétence requise n'est listée » : faux, elles sont listées mais aucune n'est couverte | **non** |
+| Faible — feedback | « aptitude à la présentation des résultats » : déduction absente du CV | **non** |
+| Bonne — feedback | conseil de mentionner « le nettoyage de jeux de données multi-sources », que le CV ne montre pas | **non** |
+| Bonne — feedback | conseils inutiles : ajouter une section compétences et la durée de 6 mois, déjà présentes dans le CV | non (défaut de qualité, pas une invention) |
+
+Les règles 5 et 6 ont été écrites **après** avoir vu ces défauts : leur détection ici ne prouve pas qu'elles
+généraliseraient. Elles sont couvertes par des tests unitaires (`tests/test_verification.py`).
+
+### Après régénération des deux feedbacks défectueux (2 appels, code corrigé)
+
+- **Faible** : texte fidèle, aucune alerte. Le plafond est correctement expliqué (« couvertes à 0 %, ce qui fait plafonner le résultat »).
+- **Moyenne** : plus de champ recopié, mais 1 nouvelle alerte : « Conseil d'afficher « Machine Learning » dans le CV, alors que
+  le candidat ne l'a pas ». Cas **discutable** : le conseil (« présenter le projet de classification de tweets comme une mise en
+  œuvre de modèles de Machine Learning ») est défendable, car une classification avec scikit-learn relève bien du Machine Learning ;
+  mais le CV n'écrit pas le mot, et le matching le compte comme manquant. Le vérificateur est volontairement prudent : il
+  préfère signaler un conseil défendable que laisser passer une compétence inventée.
+- La synthèse « bonne » avec l'alerte diplôme est **conservée** pour montrer au jury la vérification automatique en action.
+
+### Conclusion
+
+**Les règles attrapent les erreurs de forme, pas les erreurs de raisonnement.** Un mot interdit, un nom de champ, un
+pourcentage inventé, une compétence absente du CV ou un statut de diplôme supposé se détectent par une recherche dans le
+texte. En revanche, une conclusion fausse tirée de données correctes (« aucune compétence n'est listée »), une qualité
+déduite sans preuve (« aptitude à la présentation ») ou un conseil d'ajouter une expérience non vécue passent inaperçus :
+il faudrait comprendre le sens de la phrase. Seul un second LLM « juge » (qui doublerait le nombre d'appels) ou une relecture
+humaine peut les détecter. Le vérificateur reste utile comme filet de sécurité à 0 appel, pas comme garantie.

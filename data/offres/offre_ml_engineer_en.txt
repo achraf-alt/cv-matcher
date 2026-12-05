@@ -1,0 +1,18 @@
+Machine Learning Engineer (fictional test job offer) - Fictional AI company, Rabat
+
+About the role:
+- Fine-tune language models for text classification and information extraction
+- Build and deploy machine learning services with Docker
+- Collaborate with data scientists and product teams
+
+Required skills:
+- Python and PyTorch
+- Natural Language Processing (NLP)
+- Docker
+
+Nice to have:
+- SQL
+- Experience with cloud platforms
+
+Profile: at least 2 years of experience in machine learning. Master's degree in computer science or related field.
+Fluent English.

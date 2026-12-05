@@ -1,0 +1,17 @@
+Offre d'emploi fictive (test) - Développeur Java Backend, Éditeur logiciel fictif
+
+Missions :
+- Développer des microservices en Java avec Spring Boot
+- Concevoir des API REST et des schémas de bases de données SQL
+- Conteneuriser les applications avec Docker
+
+Compétences requises :
+- Java, Spring Boot
+- SQL
+- Docker
+
+Compétences souhaitées :
+- Kubernetes
+- Git
+
+Profil : 3 ans d'expérience minimum en développement backend. Bac+5 en informatique. Français courant.

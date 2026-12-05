@@ -1,0 +1,7 @@
+Offre d'emploi fictive (test) - Data Analyst, Groupe de distribution fictif, Casablanca
+
+Rattaché(e) à la direction commerciale, vous serez chargé(e) d'écrire des requêtes SQL pour extraire les données
+de ventes, de construire et de maintenir des tableaux de bord Power BI pour les responsables de magasins, et de
+réaliser des analyses statistiques pour mesurer l'efficacité des promotions. Vous présenterez vos résultats aux
+équipes métier et proposerez des recommandations. Vous automatiserez également les rapports hebdomadaires sous Excel.
+Une première expérience d'au moins un an en analyse de données est attendue. Français et anglais professionnels.
