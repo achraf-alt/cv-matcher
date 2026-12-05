@@ -320,3 +320,16 @@ table.classement td.rang { text-align: center; }
   font-size: 0.86rem;
 }
 .pied strong { color: var(--body-text-color); }
+
+/* Carte d'erreur : UNE seule, à la place de la carte de progression.
+   Chaque propriété de bordure est écrite séparément (piège Gradio : raccourci avec var() perdu). */
+.carte-erreur { display: flex; align-items: flex-start; gap: 14px; }
+.carte-erreur .erreur-icone { flex: none; color: var(--score-faible); }
+.carte-erreur .erreur-icone svg { width: 26px; height: 26px; }
+.carte-erreur strong { color: var(--score-faible); }
+.carte-erreur p { margin: 4px 0 0 !important; }
+.carte.carte-erreur {
+  border-left-width: 4px;
+  border-left-style: solid;
+  border-left-color: var(--score-faible);
+}

@@ -2,25 +2,21 @@
 # Toute la logique vient de extract.py, llm.py et matching.py : ici, on ne fait que l'affichage.
 
 import time
+import traceback
 from functools import lru_cache
 from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
 import gradio as gr
-from openai import APIConnectionError, AuthenticationError, OpenAIError, RateLimitError
-from pydantic import ValidationError
 
-from extract import ErreurLecture, lire_document, verifier_offre
-from llm import (QuotaJournalierAtteint, chemin_cache_json, chemin_cache_texte, empreinte_texte, extraire_cv_et_offre,
+from extract import MIN_CARACTERES, ErreurLecture, lire_document, verifier_offre
+from llm import (MESSAGE_SECOURS, chemin_cache_json, chemin_cache_texte, empreinte_texte, extraire_cv_et_offre,
                  extraire_infos_cv, extraire_infos_offre, generer_feedback_candidat_stream,
                  generer_synthese_recruteur, nom_cache_cv)
 from matching import calculer_score
 from verification import detecter_injection, verifier_texte_genere
 
-# --- Messages d'erreur en français ---
-MSG_429 = ("Tous les modèles (principal et de secours) sont saturés (erreur 429). "
-           "Attendez quelques minutes avant de relancer.")
 FORMATS_CV = [".pdf", ".docx", ".txt"]
 
 DOSSIER_ASSETS = Path("assets")
@@ -69,35 +65,20 @@ def cle_cv_pour_estimation(chemin):
         return None
 
 
-def lire_cv(chemin):
-    """Lit un CV (PDF, DOCX, TXT ; OCR si PDF scanné) ; lève une erreur claire en français si impossible."""
-    try:
-        return lire_document(chemin)
-    except ErreurLecture as erreur:
-        raise gr.Error(str(erreur))
+MSG_INATTENDU = ("Erreur inattendue pendant l'analyse. Vos fichiers ne sont pas en cause : relancez l'analyse ; "
+                 "le détail technique est affiché dans le terminal du serveur.")
 
 
-def lire_offre(texte_offre):
-    """Nettoie l'offre collée (HTML, emojis, espaces) ; erreur claire si elle est vide ou trop courte."""
-    try:
-        return verifier_offre(texte_offre)
-    except ErreurLecture as erreur:
-        raise gr.Error(str(erreur))
-
-
-def erreur_llm(e):
-    """Transforme une erreur du LLM en message clair pour l'interface."""
-    if isinstance(e, QuotaJournalierAtteint):
-        return gr.Error(str(e))
-    if isinstance(e, RateLimitError):
-        return gr.Error(MSG_429)
-    if isinstance(e, AuthenticationError):
-        return gr.Error("Clé API refusée : vérifiez LLM_API_KEY dans le fichier .env.")
-    if isinstance(e, APIConnectionError):
-        return gr.Error("Impossible de joindre le service LLM : vérifiez votre connexion Internet.")
-    if isinstance(e, ValidationError):
-        return gr.Error("Le LLM a renvoyé deux fois une réponse mal formée. Relancez l'analyse.")
-    return gr.Error(f"Erreur du service LLM : {e}")
+def bandeaux_analyse(infos_cv=None, infos_offre=None, texte_cv=""):
+    """Avertissements discrets à afficher avec le score : plan B (LLM sans réponse), CV très court."""
+    bandeaux = []
+    for infos, quoi in ((infos_cv, "du CV"), (infos_offre, "de l'offre")):
+        if infos is not None and infos.plan_b:
+            bandeaux.append(f"Analyse simplifiée {quoi} : le modèle de langage n'a pas répondu ({infos.plan_b}). "
+                            "Compétences repérées avec le dictionnaire de synonymes.")
+    if texte_cv and len(texte_cv) < MIN_CARACTERES:
+        bandeaux.append("CV très court : le résultat est peu fiable.")
+    return bandeaux
 
 
 def nb_appels(*chemins):
@@ -149,7 +130,7 @@ NOMS_PARTIES = {"competences": "Compétences", "profil": "Similarité des profil
                 "experience": "Expérience", "langues": "Langues"}
 
 
-def html_score(resultat, alertes_injection=()):
+def html_score(resultat, alertes_injection=(), bandeaux=()):
     """Jauge circulaire (couleur selon le score) + les 4 parties du score avec leur poids et leur explication."""
     score = resultat["score_final"]
     classe, libelle = niveau_score(score)
@@ -165,10 +146,10 @@ def html_score(resultat, alertes_injection=()):
         barres += (f'<span class="detail-partie">Score plafonné à {resultat["plafond"]:.1f} '
                    f'(calcul : {resultat["score_brut"]:.1f}) : seulement {resultat["couverture_requises"]:.0f} % '
                    f'des compétences requises couvertes</span>')
-    alerte = ""
+    alerte = "".join(f'<p class="alerte-discrete">{escape(b)}</p>' for b in bandeaux)
     if alertes_injection:
-        alerte = ('<p class="alerte-discrete">Instruction suspecte détectée dans le CV et ignorée : '
-                  f'« {escape(alertes_injection[0][:90])} »</p>')
+        alerte += ('<p class="alerte-discrete">Instruction suspecte détectée dans le CV et ignorée : '
+                   f'« {escape(alertes_injection[0][:90])} »</p>')
     return f"""
 <div class="carte carte-score">
   <div class="jauge niveau-{classe}" style="--valeur:{score}">
@@ -248,11 +229,17 @@ def html_etat(numero, texte):
 </div>"""
 
 
+def html_erreur(message):
+    """Carte unique de message d'erreur : elle REMPLACE la carte de progression (pas de double badge « Erreur »)."""
+    return (f'<div class="carte carte-erreur" role="alert"><span class="erreur-icone">{icone("circle-x")}</span>'
+            f'<div><strong>Analyse impossible</strong><p>{escape(message)}</p></div></div>')
+
+
 HTML_CLASSEMENT_VIDE = ('<div class="carte vide-centre">Le classement des candidats apparaîtra ici '
                         'après avoir cliqué sur « Classer les candidats ».</div>')
 
 
-def html_classement(classement, ignores):
+def html_classement(classement, ignores, bandeaux=()):
     """Tableau HTML du classement : rang dans un cercle coloré, score coloré, compétences manquantes en badges.
     Le sous-titre indique le nombre de candidats analysés (et les PDF illisibles ignorés)."""
     n = len(classement)
@@ -265,6 +252,8 @@ def html_classement(classement, ignores):
         classe, libelle = niveau_score(r["score_final"])
         couleur_rang = {1: "premier", 2: "deuxieme"}.get(rang, "suivant")  # vert, bleu, puis gris
         suspect = '<span class="chip chip-requise">instruction suspecte</span>' if a.get("injection") else ""
+        if a["infos_cv"].plan_b:
+            suspect += f'<span class="chip chip-souhaitee" title="{escape(a["infos_cv"].plan_b)}">analyse simplifiée</span>'
         lignes += f"""
 <tr>
   <td class="rang"><span class="rang-cercle rang-{couleur_rang}">{rang}</span></td>
@@ -278,6 +267,7 @@ def html_classement(classement, ignores):
 <div class="carte">
   <h3 class="titre-icone">{icone("list-ordered")}Classement des candidats</h3>
   <p class="sous-titre">{sous_titre}</p>
+  {"".join(f'<p class="alerte-discrete">{escape(b)}</p>' for b in bandeaux)}
   <table class="classement">
     <colgroup><col style="width:9%"><col style="width:22%"><col style="width:11%"><col style="width:33%"><col style="width:25%"></colgroup>
     <thead><tr><th>Rang</th><th>Candidat</th><th>Score</th><th>Manquantes (requises)</th><th>Manquantes (souhaitées)</th></tr></thead>
@@ -331,10 +321,24 @@ def estimer_candidat(fichier_cv, texte_offre):
 
 
 def analyser_candidat(fichier_cv, texte_offre):
-    """Générateur : affiche d'abord le score, puis le feedback au fur et à mesure (streaming)."""
+    """Générateur : affiche d'abord le score, puis le feedback au fur et à mesure (streaming).
+    Aucune erreur ne remonte à Gradio : un problème s'affiche dans UNE carte de message, à la place
+    de la carte de progression (seul un fichier illisible ou une offre trop courte empêche l'analyse)."""
+    feedback_cache = gr.Markdown(visible=False)
+    try:
+        yield from etapes_analyse_candidat(fichier_cv, texte_offre)
+    except ErreurLecture as erreur:           # fichier illisible, offre vide ou trop courte : message prévu
+        yield html_erreur(str(erreur)), "", feedback_cache
+    except Exception:                         # imprévu : message simple ici, détail dans le terminal
+        traceback.print_exc()
+        yield html_erreur(MSG_INATTENDU), "", feedback_cache
+
+
+def etapes_analyse_candidat(fichier_cv, texte_offre):
+    """Les 4 étapes de l'analyse candidat (voir analyser_candidat pour la gestion des erreurs)."""
     if not fichier_cv:
-        raise gr.Error("Déposez d'abord votre CV (PDF, DOCX ou TXT).")
-    texte_offre = lire_offre(texte_offre)   # nettoyée ; refusée si vide ou trop courte
+        raise ErreurLecture("Déposez d'abord votre CV (PDF, DOCX ou TXT).")
+    texte_offre = verifier_offre(texte_offre)   # nettoyée ; refusée si vide ou trop courte
 
     print("\n[temps] ===== Nouvelle analyse =====")
     cache_feedback_vide = gr.Markdown(visible=False)  # on cache l'éventuel feedback d'une analyse précédente
@@ -342,43 +346,40 @@ def analyser_candidat(fichier_cv, texte_offre):
 
     # Étape 1 : lecture du CV (OCR si PDF scanné)
     yield html_etat(1, "Lecture du CV…"), "", cache_feedback_vide
-    texte_cv = lire_cv(fichier_cv)
+    texte_cv = lire_document(fichier_cv)
     injection = detecter_injection(texte_cv)
     cle_cv = nom_cache_cv(Path(fichier_cv).name, texte_cv)  # nom + hash du texte
     nom_offre = nom_offre_depuis_texte(texte_offre)
     t = afficher_temps("Lecture du CV", t)
 
-    # Étape 2 : extraction du CV et de l'offre, EN PARALLÈLE
+    # Étape 2 : extraction du CV et de l'offre, EN PARALLÈLE (plan B sans LLM si le LLM ne répond pas)
     yield html_etat(2, "Analyse du CV et de l'offre…"), "", cache_feedback_vide
-    try:
-        infos_cv, infos_offre = extraire_cv_et_offre(texte_cv, cle_cv, texte_offre, nom_offre)
-    except (OpenAIError, ValidationError, QuotaJournalierAtteint) as e:
-        raise erreur_llm(e)
+    infos_cv, infos_offre = extraire_cv_et_offre(texte_cv, cle_cv, texte_offre, nom_offre)
     t = afficher_temps("Extraction CV + offre (parallèle)", t)
 
     # Étape 3 : matching (embeddings, sans LLM)
     yield html_etat(3, "Calcul du score…"), "", cache_feedback_vide
     resultat = calculer_score(infos_cv, infos_offre)
     t = afficher_temps("Matching (score)", t)
-    score, competences = html_score(resultat, injection), html_competences(resultat)
+    score = html_score(resultat, injection, bandeaux_analyse(infos_cv, infos_offre, texte_cv))
+    competences = html_competences(resultat)
     titre = "## Votre feedback personnalisé\n\n"
 
-    # Étape 4 : jauge et compétences tout de suite, puis le feedback au fur et à mesure (streaming)
+    # Étape 4 : jauge et compétences tout de suite, puis le feedback au fur et à mesure (streaming).
+    # Si le LLM échoue, llm.py renvoie un feedback minimal calculé en Python (jamais d'erreur ici).
     yield score, competences, gr.Markdown(titre + "*Étape 4 sur 4 — Rédaction du feedback…*", visible=True)
     premier_mot, texte = False, ""
-    try:
-        for texte in generer_feedback_candidat_stream(infos_cv, infos_offre, resultat, cle_cv, nom_offre):
-            if not premier_mot and texte.strip():
-                premier_mot = True
-                afficher_temps("Feedback : premier mot affiché", t)
-            yield score, competences, titre + texte
-    except (OpenAIError, QuotaJournalierAtteint) as e:
-        raise erreur_llm(e)
-    # Vérification automatique du texte (0 appel) : avertissement discret si un problème est détecté
-    alertes = verifier_texte_genere(texte, infos_cv, texte_cv, resultat)
-    if alertes:
-        print(f"[vérification] {len(alertes)} point(s) à relire : {alertes}")
-        yield score, competences, titre + texte + html_alertes_texte(alertes)
+    for texte in generer_feedback_candidat_stream(infos_cv, infos_offre, resultat, cle_cv, nom_offre):
+        if not premier_mot and texte.strip():
+            premier_mot = True
+            afficher_temps("Feedback : premier mot affiché", t)
+        yield score, competences, titre + texte
+    # Vérification automatique du texte rédigé par le LLM (0 appel) ; inutile pour le feedback de secours
+    if not texte.startswith(MESSAGE_SECOURS):
+        alertes = verifier_texte_genere(texte, infos_cv, texte_cv, resultat)
+        if alertes:
+            print(f"[vérification] {len(alertes)} point(s) à relire : {alertes}")
+            yield score, competences, titre + texte + html_alertes_texte(alertes)
     afficher_temps("Feedback : texte complet", t)
     afficher_temps("TOTAL", debut)
 
@@ -404,40 +405,45 @@ def estimer_classement(texte_offre, fichiers_cv):
 
 def classer_cvs(texte_offre, fichiers_cv, progress=gr.Progress()):
     """Analyse chaque CV face à l'offre et renvoie le classement trié par score.
-    progress : barre de progression fournie automatiquement par Gradio."""
-    texte_offre = lire_offre(texte_offre)   # nettoyée ; refusée si vide ou trop courte
+    progress : barre de progression fournie automatiquement par Gradio.
+    En cas de problème : une carte de message à la place du tableau (aucune erreur Gradio)."""
+    try:
+        return etapes_classement(texte_offre, fichiers_cv, progress)
+    except ErreurLecture as erreur:
+        return html_erreur(str(erreur)), {}, gr.Dropdown(choices=[], value=None)
+    except Exception:
+        traceback.print_exc()
+        return html_erreur(MSG_INATTENDU), {}, gr.Dropdown(choices=[], value=None)
+
+
+def etapes_classement(texte_offre, fichiers_cv, progress):
+    texte_offre = verifier_offre(texte_offre)   # nettoyée ; refusée si vide ou trop courte
     if not fichiers_cv:
-        raise gr.Error("Déposez au moins un CV (PDF, DOCX ou TXT).")
+        raise ErreurLecture("Déposez au moins un CV (PDF, DOCX ou TXT).")
 
     progress(0, desc="Analyse de l'offre…")
     nom_offre = nom_offre_depuis_texte(texte_offre)
-    try:
-        infos_offre = extraire_infos_offre(texte_offre, nom_offre)
-    except (OpenAIError, ValidationError, QuotaJournalierAtteint) as e:
-        raise erreur_llm(e)
+    infos_offre = extraire_infos_offre(texte_offre, nom_offre)   # plan B sans LLM si le LLM ne répond pas
 
     analyses = {}   # clé de cache du CV -> analyse ; mémorisé dans un gr.State pour la synthèse
-    ignores = []    # PDF illisibles : on les signale sans bloquer les autres
+    ignores = []    # fichiers illisibles : on les signale sans bloquer les autres
     for i, fichier in enumerate(fichiers_cv, start=1):
         nom_fichier = Path(fichier).name
         progress(i / (len(fichiers_cv) + 1), desc=f"Analyse du CV {i} sur {len(fichiers_cv)}…")
         try:
-            texte_cv = lire_cv(fichier)
-        except gr.Error:
+            texte_cv = lire_document(fichier)
+        except ErreurLecture:
             ignores.append(nom_fichier)
             continue
         cle_cv = nom_cache_cv(nom_fichier, texte_cv)
-        try:
-            infos_cv = extraire_infos_cv(texte_cv, cle_cv)
-        except (OpenAIError, ValidationError, QuotaJournalierAtteint) as e:
-            raise erreur_llm(e)
+        infos_cv = extraire_infos_cv(texte_cv, cle_cv)
         resultat = calculer_score(infos_cv, infos_offre)
         analyses[cle_cv] = {"fichier": nom_fichier, "infos_cv": infos_cv, "infos_offre": infos_offre,
                             "resultat": resultat, "nom_offre": nom_offre, "texte_cv": texte_cv,
                             "injection": bool(detecter_injection(texte_cv))}
 
     if not analyses:
-        raise gr.Error("Aucun CV lisible : vérifiez que les fichiers sont des PDF, DOCX ou TXT contenant du texte.")
+        raise ErreurLecture("Aucun CV lisible : vérifiez que les fichiers sont des PDF, DOCX ou TXT contenant du texte.")
 
     # Classement du meilleur au moins bon score
     classement = sorted(analyses.items(), key=lambda item: item[1]["resultat"]["score_final"], reverse=True)
@@ -446,7 +452,7 @@ def classer_cvs(texte_offre, fichiers_cv, progress=gr.Progress()):
     choix_liste = [(f"{rang}. {a['fichier']} ({a['infos_cv'].nom})", cle_cv)
                    for rang, (cle_cv, a) in enumerate(classement, start=1)]
     choix = gr.Dropdown(choices=choix_liste, value=choix_liste[0][1])
-    return html_classement(classement, ignores), analyses, choix
+    return html_classement(classement, ignores, bandeaux_analyse(infos_offre=infos_offre)), analyses, choix
 
 
 def estimer_synthese(cle_cv, analyses):
@@ -459,16 +465,15 @@ def estimer_synthese(cle_cv, analyses):
 def synthese_selection(cle_cv, analyses, progress=gr.Progress()):
     """Génère (à la demande) la synthèse recruteur du CV choisi."""
     if not analyses:
-        raise gr.Error("Cliquez d'abord sur « Classer ».")
+        return gr.Markdown("Cliquez d'abord sur « Classer les candidats ».", visible=True)
     if cle_cv not in analyses:
-        raise gr.Error("Choisissez un CV dans la liste.")
+        return gr.Markdown("Choisissez un CV dans la liste.", visible=True)
     progress(0.5, desc="Rédaction de la synthèse…")
     a = analyses[cle_cv]
-    try:
-        texte = generer_synthese_recruteur(a["infos_cv"], a["infos_offre"], a["resultat"], cle_cv, a["nom_offre"])
-    except (OpenAIError, QuotaJournalierAtteint) as e:
-        raise erreur_llm(e)
-    alertes = verifier_texte_genere(texte, a["infos_cv"], a["texte_cv"], a["resultat"])   # 0 appel
+    # Si le LLM échoue, llm.py renvoie une synthèse minimale calculée en Python (jamais d'erreur ici)
+    texte = generer_synthese_recruteur(a["infos_cv"], a["infos_offre"], a["resultat"], cle_cv, a["nom_offre"])
+    alertes = ([] if texte.startswith(MESSAGE_SECOURS)
+               else verifier_texte_genere(texte, a["infos_cv"], a["texte_cv"], a["resultat"]))   # 0 appel
     titre = f"## Synthèse — {a['infos_cv'].nom or a['fichier']}\n\n"
     return gr.Markdown(titre + texte + html_alertes_texte(alertes), visible=True)
 

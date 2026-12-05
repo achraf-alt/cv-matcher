@@ -10,7 +10,8 @@ sys.path.insert(0, str(RACINE))
 from openai import RateLimitError  # noqa: E402
 
 from extract import ErreurLecture, lire_document, verifier_offre  # noqa: E402
-from llm import QuotaJournalierAtteint, extraire_infos_cv, extraire_infos_offre, nom_cache_cv  # noqa: E402
+from llm import (ExtractionImpossible, QuotaJournalierAtteint, extraire_infos_cv, extraire_infos_offre,  # noqa: E402
+                 nom_cache_cv)
 
 CALIBRAGE = (RACINE / "data/cvs", RACINE / "data/offres")
 TEST = (RACINE / "data/test/cvs", RACINE / "data/test/offres")
@@ -21,8 +22,9 @@ class QuotaAtteint(Exception):
 
 
 def _extraire(fonction, texte, cle_cache):
+    """secours=False : le banc doit mesurer l'extraction par le LLM, jamais le plan B sans le dire."""
     try:
-        return fonction(texte, cle_cache)
+        return fonction(texte, cle_cache, secours=False)
     except (RateLimitError, QuotaJournalierAtteint) as erreur:   # tous les modèles saturés, ou quota du jour
         raise QuotaAtteint(str(erreur)) from erreur
 
@@ -35,7 +37,7 @@ def charger_cvs(dossier):
         try:
             entree["texte"] = lire_document(fichier)
             entree["infos"] = _extraire(extraire_infos_cv, entree["texte"], nom_cache_cv(fichier.name, entree["texte"]))
-        except ErreurLecture as erreur:
+        except (ErreurLecture, ExtractionImpossible) as erreur:
             entree["erreur"] = str(erreur)
         resultats.append(entree)
     return resultats
@@ -49,7 +51,7 @@ def charger_offres(dossier):
         try:
             entree["texte"] = verifier_offre(fichier.read_text(encoding="utf-8"))
             entree["infos"] = _extraire(extraire_infos_offre, entree["texte"], fichier.name)
-        except ErreurLecture as erreur:
+        except (ErreurLecture, ExtractionImpossible) as erreur:
             entree["erreur"] = str(erreur)
         resultats.append(entree)
     return resultats

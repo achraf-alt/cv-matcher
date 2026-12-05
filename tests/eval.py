@@ -135,6 +135,16 @@ def main():
         verifier("test", "CV comptable : meilleur score sur l'offre de comptable",
                  meilleure_offre(compta, toutes_offres) == "offre_comptable", f"{score(compta, 'offre_comptable')}")
 
+    # Vrai CV, une page dense (échouait avec max_tokens = 800). Exclu de Git (données personnelles) :
+    # sur un autre PC, le fichier est absent et la règle est simplement ignorée.
+    reel = "CV_Achraf_Lakbidi_PFE"
+    if reel in cvs_test:
+        infos = cvs_test[reel]["infos"]
+        verifier("test", "CV dense d'une page extrait sans erreur",
+                 infos is not None and len(infos.competences) >= 10 and len(infos.experiences) >= 1,
+                 f"{len(infos.competences)} compétences, {len(infos.experiences)} expérience(s), "
+                 f"{len(infos.projets)} projet(s)" if infos else cvs_test[reel]["erreur"])
+
     # ---------------------------------------------------------- Baseline TF-IDF (pour le rapport)
     tous = [n for n in {**cvs, **cvs_test} if (n, next(iter(toutes_offres))) in scores]
     bon_sem = sum(DOMAINES_OFFRES[meilleure_offre(n, toutes_offres)] == DOMAINES_CV[n] for n in tous)

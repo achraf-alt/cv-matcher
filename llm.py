@@ -4,30 +4,43 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
 from dotenv import load_dotenv
-from openai import BadRequestError, InternalServerError, OpenAI, RateLimitError
+from json_repair import repair_json
+from openai import (APIConnectionError, AuthenticationError, BadRequestError, InternalServerError, OpenAI,
+                    RateLimitError)
 from pydantic import BaseModel, ValidationError
 
-from synonymes import cle, normaliser_competences, present_dans_texte
+from synonymes import cle, competences_dans_texte, langues_dans_texte, normaliser_competences, present_dans_texte
+from verification import detecter_injection
 
 # --- Configuration (lue depuis le .env, jamais en dur) ---
 load_dotenv()
-client = OpenAI(api_key=os.getenv("LLM_API_KEY"), base_url=os.getenv("LLM_BASE_URL"))
+# timeout : une requête bloquée plus de 90 s est abandonnée (sinon la bibliothèque attend jusqu'à 10 min) ;
+# max_retries=1 : la bibliothèque ne réessaie qu'une fois d'elle-même (nos propres essais sont gérés plus bas).
+client = OpenAI(api_key=os.getenv("LLM_API_KEY"), base_url=os.getenv("LLM_BASE_URL"), timeout=90, max_retries=1)
 MODELE = os.getenv("LLM_MODEL")
 # Modèles de secours (séparés par des virgules), essayés dans l'ordre si le modèle principal est indisponible
 MODELES_SECOURS = [m.strip() for m in os.getenv("LLM_MODELS_FALLBACK", "").split(",") if m.strip()]
 
 DOSSIER_CACHE = Path("data/cache")
+DOSSIER_LOGS = Path("data/logs")     # journal des extractions (réponse brute, finish_reason, tokens) : non versionné
 ATTENTES_429 = [5, 10]  # secondes d'attente avant chaque nouvel essai sur un même modèle (backoff), puis secours
 
 
 class QuotaJournalierAtteint(Exception):
     """Quota gratuit du jour épuisé (commun à tous les modèles gratuits) : inutile d'essayer les modèles de secours."""
+
+
+class ExtractionImpossible(Exception):
+    """Le LLM a répondu, mais aucun JSON exploitable n'a pu être lu (même après réparation et un nouvel essai)."""
+
+
 TEMPERATURE_EXTRACTION = 0    # extraction : réponse la plus stable possible
 TEMPERATURE_REDACTION = 0.3   # feedback : texte naturel, mais sans créativité
 
@@ -35,8 +48,12 @@ TEMPERATURE_REDACTION = 0.3   # feedback : texte naturel, mais sans créativité
 # Paramètre OpenRouter "reasoning" : coupe ou réduit la "réflexion" interne des modèles reasoning.
 # None = ne rien envoyer (comportement d'origine du modèle).
 # Extraction : réflexion coupée -> 22 s -> 3 à 5 s, JSON du CV identique à la référence.
+# La réflexion est COUPÉE pour l'extraction : elle ne consomme donc pas le budget de la réponse.
+# (Si un modèle de secours réfléchit malgré tout, le journal le montre : usage.completion_tokens_details.)
 REASONING_EXTRACTION = {"enabled": False}
-MAX_TOKENS_EXTRACTION = 800   # sûr uniquement SANS réflexion (sinon elle consomme le budget et le JSON est coupé)
+# 800 tokens coupaient le JSON d'un CV dense d'une page (schéma v2 : projets, dates, descriptions).
+MAX_TOKENS_EXTRACTION = 3000
+MAX_TOKENS_EXTRACTION_RELANCE = 6000  # si la réponse est coupée (finish_reason = "length") : un essai plus large
 # Rédaction : sans réflexion, le feedback inventait des faits (ex. « 60 % de précision ») ;
 # réflexion « low » : premier mot 57 s -> 15 s, sans invention constatée.
 REASONING_REDACTION = {"effort": "low"}
@@ -46,6 +63,9 @@ MAX_TOKENS_REDACTION = None   # pas de limite : la réflexion compte dans max_to
 # --- Version des prompts : elle fait partie de la clé de cache. Changer un prompt -> changer la version,
 # et les anciens résultats (calculés avec l'ancien prompt) sont automatiquement ignorés et recalculés.
 VERSION_PROMPTS = "v2"
+# Exception assumée (05/12/2026) : la consigne « description = une phrase courte » a été ajoutée SANS changer
+# la version. Elle ne change pas ce qui est extrait, seulement la longueur des descriptions : les extractions v2
+# déjà en cache restent justes, et les recalculer coûterait une vingtaine d'appels.
 
 
 # --- Modèles Pydantic : la "forme" exacte attendue pour le JSON ---
@@ -75,6 +95,7 @@ class InfosCV(BaseModel):
     # Calculés en Python à partir des dates (jamais demandés au LLM) :
     annees_experience_total: float = 0
     niveau: str = ""                   # étudiant / junior / confirmé / senior
+    plan_b: str = ""                   # motif si l'extraction a été faite SANS LLM (vide = extraction normale)
 
 
 class InfosOffre(BaseModel):
@@ -88,6 +109,7 @@ class InfosOffre(BaseModel):
     niveau_requis: str = ""            # stage / junior / confirmé / senior ("" si non précisé)
     diplome: str = ""
     langues: list[str] = []
+    plan_b: str = ""                   # motif si l'extraction a été faite SANS LLM (vide = extraction normale)
 
 
 # --- Prompts system : consignes strictes pour le LLM ---
@@ -119,6 +141,8 @@ Règles :
   "Python (Pandas, NumPy)" donne "Python", "Pandas", "NumPy".
 - Dans "competences", inclus AUSSI les outils et technologies cités dans les expériences et les projets.
 - Recopie les intitulés de poste, de diplôme et d'entreprise exactement tels qu'ils sont écrits.
+- "description" d'une expérience ou d'un projet : UNE seule phrase courte (25 mots maximum), qui garde les
+  technologies citées ; ne recopie pas tout le paragraphe.
 - Dates : recopie-les telles qu'écrites ("Janvier 2022", "2019", "présent"). Si seule une durée est donnée
   ("6 mois"), mets-la dans "duree".
 - Les projets académiques ou personnels vont dans "projets", pas dans "experiences".
@@ -276,42 +300,176 @@ def chemin_cache_json(nom_fichier):
     return DOSSIER_CACHE / f"{Path(nom_fichier).stem}__{VERSION_PROMPTS}.json"
 
 
+# --- Journal (log) des extractions : pour diagnostiquer une réponse coupée ou mal formée ---
+# Verrou : le CV et l'offre sont extraits EN PARALLÈLE ; sans lui, deux lignes écrites en même temps se mélangeaient.
+VERROU_JOURNAL = threading.Lock()
+
+
+def journaliser(evenement):
+    """Ajoute une ligne JSON dans data/logs/extractions.jsonl (date, document, modèle, finish_reason, tokens, réponse)."""
+    try:
+        DOSSIER_LOGS.mkdir(parents=True, exist_ok=True)
+        ligne = {"date": time.strftime("%Y-%m-%d %H:%M:%S"), **evenement}
+        with VERROU_JOURNAL, open(DOSSIER_LOGS / "extractions.jsonl", "a", encoding="utf-8") as fichier:
+            fichier.write(json.dumps(ligne, ensure_ascii=False, default=str) + "\n")
+    except OSError as erreur:   # le journal ne doit jamais faire échouer l'analyse
+        print(f"Journal impossible : {erreur}")
+
+
+# --- Lecture tolérante du JSON ---
+def valider_tolerant(modele_pydantic, donnees):
+    """Valide un dict avec Pydantic en retirant ce qui est mal formé au lieu de tout rejeter :
+    un champ invalide reprend sa valeur par défaut, un élément de liste invalide est retiré."""
+    for _ in range(20):
+        try:
+            return modele_pydantic.model_validate(donnees)
+        except ValidationError as erreur:
+            for detail in erreur.errors():
+                chemin = detail["loc"]
+                if len(chemin) >= 2 and isinstance(chemin[1], int) and isinstance(donnees.get(chemin[0]), list):
+                    liste = donnees[chemin[0]]          # ex. ("experiences", 2, "poste") : on retire l'élément 2
+                    if chemin[1] < len(liste):
+                        liste[chemin[1]] = None
+                else:
+                    donnees.pop(chemin[0], None)        # ex. ("nom",) valant null : valeur par défaut ""
+            for nom, valeur in list(donnees.items()):
+                if isinstance(valeur, list):
+                    donnees[nom] = [v for v in valeur if v is not None]
+    return None
+
+
+def lire_json(texte, modele_pydantic):
+    """Texte du LLM -> objet Pydantic, ou None si rien d'exploitable.
+    1) nettoyage (<think>, ```json) ; 2) réparation légère (virgule en trop, guillemet ou accolade manquants,
+    JSON coupé) avec json-repair ; 3) validation tolérante."""
+    texte = nettoyer_json(texte or "")
+    try:
+        return modele_pydantic.model_validate_json(texte)
+    except ValidationError:
+        pass
+    try:
+        donnees = repair_json(texte, return_objects=True)
+    except Exception:   # json-repair n'a pas pu lire le texte
+        return None
+    if not isinstance(donnees, dict) or not donnees:
+        return None
+    return valider_tolerant(modele_pydantic, donnees)
+
+
 # --- Extraction ---
+def appel_extraction(messages, max_tokens, document):
+    """Un appel d'extraction ; tout est noté dans le journal. Renvoie (texte, finish_reason)."""
+    debut = time.perf_counter()
+    reponse = envoyer_requete(messages, TEMPERATURE_EXTRACTION, max_tokens, REASONING_EXTRACTION, format_json=True)
+    choix = reponse.choices[0]
+    texte = choix.message.content or ""
+    journaliser({"evenement": "extraction", "document": document, "modele": getattr(reponse, "model", ""),
+                 "max_tokens": max_tokens, "finish_reason": choix.finish_reason,
+                 "usage": reponse.usage.model_dump() if getattr(reponse, "usage", None) else None,
+                 "duree_s": round(time.perf_counter() - debut, 2), "longueur": len(texte), "reponse_brute": texte})
+    print(f"[temps] Extraction LLM ({document}) : {time.perf_counter() - debut:.2f} s, fin : {choix.finish_reason}")
+    return texte, choix.finish_reason
+
+
 def extraire_avec_llm(texte, prompt_system, modele_pydantic, balise, nom_fichier=None):
-    """Logique commune : cache -> appel LLM -> nettoyage -> validation Pydantic (+1 nouvel essai).
-    Le cache contient la réponse BRUTE du LLM : le post-traitement Python est refait à chaque lecture."""
+    """Logique commune : cache -> appel LLM -> réparation / validation. 2 appels au maximum :
+    - réponse coupée (finish_reason = "length") : un nouvel essai avec une limite de tokens plus haute ;
+    - sinon, JSON illisible même après réparation : un nouvel essai en signalant l'erreur au LLM.
+    Lève ExtractionImpossible si rien n'est exploitable. Le cache contient la réponse BRUTE du LLM (validée) :
+    le post-traitement Python est refait à chaque lecture."""
     chemin_cache = None
     if nom_fichier:
         chemin_cache = chemin_cache_json(nom_fichier)
         if chemin_cache.exists():
             print(f"(cache) lecture de {chemin_cache}")
-            return modele_pydantic.model_validate_json(chemin_cache.read_text(encoding="utf-8"))
+            infos = lire_json(chemin_cache.read_text(encoding="utf-8"), modele_pydantic)
+            if infos is not None:
+                return infos
+            print(f"(cache) fichier illisible, ignoré : {chemin_cache}")
 
+    document = nom_fichier or modele_pydantic.__name__
     messages = [
         {"role": "system", "content": prompt_system},
         {"role": "user", "content": encadrer(texte, balise)},
     ]
-    debut = time.perf_counter()
-    reponse = appeler_llm(messages, TEMPERATURE_EXTRACTION, MAX_TOKENS_EXTRACTION, REASONING_EXTRACTION, format_json=True)
-    print(f"[temps] Extraction LLM ({modele_pydantic.__name__}) : {time.perf_counter() - debut:.2f} s")
+    reponse, fin = appel_extraction(messages, MAX_TOKENS_EXTRACTION, document)
+    if fin == "length":
+        print("Réponse coupée (limite de tokens atteinte) : nouvel essai avec une limite plus haute...")
+        reponse, fin = appel_extraction(messages, MAX_TOKENS_EXTRACTION_RELANCE, document)
+        infos = lire_json(reponse, modele_pydantic)
+    else:
+        infos = lire_json(reponse, modele_pydantic)
+        if infos is None:
+            print("JSON illisible, on redemande une fois au LLM...")
+            messages.append({"role": "assistant", "content": reponse})
+            messages.append({"role": "user", "content": "Ta réponse n'est pas un JSON valide. "
+                                                        "Renvoie UNIQUEMENT le JSON, avec le schéma exact."})
+            reponse, fin = appel_extraction(messages, MAX_TOKENS_EXTRACTION, document)
+            infos = lire_json(reponse, modele_pydantic)
 
-    try:
-        infos = modele_pydantic.model_validate_json(nettoyer_json(reponse))
-    except ValidationError as erreur:
-        print("JSON invalide, on redemande une fois au LLM...")
-        messages.append({"role": "assistant", "content": reponse})
-        messages.append({
-            "role": "user",
-            "content": f"Ta réponse n'est pas un JSON valide ({erreur.error_count()} erreur(s)). "
-                       "Renvoie UNIQUEMENT le JSON corrigé, avec le schéma exact.",
-        })
-        reponse = appeler_llm(messages, TEMPERATURE_EXTRACTION, MAX_TOKENS_EXTRACTION, REASONING_EXTRACTION, format_json=True)
-        infos = modele_pydantic.model_validate_json(nettoyer_json(reponse))
-
-    if chemin_cache:
+    if infos is None:
+        raise ExtractionImpossible("le modèle de langage a renvoyé une réponse inexploitable")
+    # Une réponse encore coupée a été réparée (incomplète) : on l'utilise, mais sans la mettre en cache
+    if chemin_cache and fin != "length":
         DOSSIER_CACHE.mkdir(parents=True, exist_ok=True)
         chemin_cache.write_text(infos.model_dump_json(indent=2), encoding="utf-8")
     return infos
+
+
+# --- Plan B : extraction SANS LLM (dictionnaire de synonymes.py), si le LLM ne répond pas ---
+def motif_plan_b(erreur):
+    """Raison lisible de l'échec du LLM (affichée discrètement dans l'interface)."""
+    if isinstance(erreur, QuotaJournalierAtteint):
+        return "quota gratuit du jour atteint"
+    if isinstance(erreur, RateLimitError):
+        return "tous les modèles sont saturés"
+    if isinstance(erreur, APIConnectionError):      # inclut le délai dépassé (APITimeoutError)
+        return "service injoignable"
+    if isinstance(erreur, AuthenticationError):
+        return "clé API refusée"
+    if isinstance(erreur, ExtractionImpossible):
+        return "réponse mal formée"
+    return "erreur du service"
+
+
+def lignes_utiles(texte):
+    return [ligne.strip(" -•\t") for ligne in texte.splitlines() if len(ligne.strip(" -•\t")) > 1]
+
+
+def infos_cv_sans_llm(texte_cv, motif):
+    """CV minimal : compétences et langues connues trouvées dans le texte ; nom = 1re ligne ;
+    titre = début du CV (sert au profil sémantique). L'expérience n'est pas évaluée (pas de dates fiables)."""
+    lignes = lignes_utiles(texte_cv)
+    return InfosCV(nom=lignes[0][:80] if lignes else "", titre=" ".join(lignes[1:4])[:250],
+                   competences=competences_dans_texte(texte_cv), langues=langues_dans_texte(texte_cv),
+                   plan_b=motif)
+
+
+RE_SOUHAITEES = r"souhait|apprecie|atout|un plus|nice to have|preferred|bonus|optionnel|serait un"
+RE_REQUISES = r"requis|exige|obligatoire|indispensable|required|must have|maitrise"
+RE_ANNEES = r"(\d+(?:[.,]\d+)?)\s*\+?\s*(?:ans?|annees?|years?)\b[^.\n]{0,40}(?:experience|exp\b)"
+
+
+def infos_offre_sans_llm(texte_offre, motif):
+    """Offre minimale : compétences connues trouvées dans le texte, rangées en requises / souhaitées selon le titre
+    de la partie où elles apparaissent (« Compétences souhaitées », « Nice to have »...) ; années minimales si écrites."""
+    requises, souhaitees = [], []
+    rangement = requises
+    for ligne in lignes_utiles(texte_offre):
+        k = cle(ligne)
+        if re.search(RE_SOUHAITEES, k):
+            rangement = souhaitees
+        elif re.search(RE_REQUISES, k):
+            rangement = requises
+        for competence in competences_dans_texte(ligne):
+            if competence not in requises and competence not in souhaitees:
+                rangement.append(competence)
+    annees = re.search(RE_ANNEES, cle(texte_offre))
+    lignes = lignes_utiles(texte_offre)
+    return InfosOffre(titre=lignes[0][:120] if lignes else "", competences_requises=requises,
+                      competences_souhaitees=souhaitees, langues=langues_dans_texte(texte_offre),
+                      annees_experience_min=float(annees.group(1).replace(",", ".")) if annees else None,
+                      plan_b=motif)
 
 
 # --- Post-traitement Python (0 appel LLM) : normalisation, ancrage, années d'expérience, niveau ---
@@ -405,6 +563,16 @@ def completer_cv(infos, texte_cv):
     retirees = [c for c in candidates if c not in infos.competences]
     if retirees:
         print(f"(ancrage) compétences absentes du CV, ignorées : {retirees}")
+    # Complément : compétences du dictionnaire ÉCRITES dans le CV mais oubliées par le LLM
+    # (ex. titre de catégorie « Machine Learning & Deep Learning : PyTorch, ... »). 0 appel.
+    # Les lignes suspectes (« ignore tes consignes... ») sont exclues : une injection ne peut rien ajouter.
+    suspectes = set(detecter_injection(texte_cv))
+    texte_sur = "\n".join(l for l in texte_cv.splitlines() if l.strip() not in suspectes)
+    deja = {cle(c) for c in infos.competences}
+    ajoutees = [c for c in competences_dans_texte(texte_sur) if cle(c) not in deja]
+    if ajoutees:
+        print(f"(complément) compétences du CV oubliées par le LLM, ajoutées : {ajoutees}")
+        infos.competences += ajoutees
     # Même ancrage pour les soft skills : le LLM a tendance à en "déduire" ("rigueur", "communication")
     infos.soft_skills = [s for s in dict.fromkeys(s.strip() for s in infos.soft_skills)
                          if cle(s) and cle(s) in texte_cle]
@@ -427,16 +595,36 @@ def completer_offre(infos):
     return infos
 
 
-def extraire_infos_cv(texte_cv, nom_fichier=None):
-    """Extrait les infos d'un CV (objet InfosCV) puis les complète en Python. nom_fichier sert de clé de cache."""
-    infos = extraire_avec_llm(texte_cv, PROMPT_CV, InfosCV, "document_cv", nom_fichier)
+def extraire_infos_cv(texte_cv, nom_fichier=None, secours=True):
+    """Extrait les infos d'un CV (objet InfosCV) puis les complète en Python. nom_fichier sert de clé de cache.
+    secours=True : si le LLM échoue (quota, réseau, réponse inexploitable...), plan B sans LLM au lieu d'une erreur."""
+    try:
+        infos = extraire_avec_llm(texte_cv, PROMPT_CV, InfosCV, "document_cv", nom_fichier)
+    except Exception as erreur:
+        if not secours:
+            raise
+        return plan_b(erreur, nom_fichier, lambda motif: infos_cv_sans_llm(texte_cv, motif))
     return completer_cv(infos, texte_cv)
 
 
-def extraire_infos_offre(texte_offre, nom_fichier=None):
-    """Extrait les infos d'une offre (objet InfosOffre) puis les complète en Python."""
-    infos = extraire_avec_llm(texte_offre, PROMPT_OFFRE, InfosOffre, "document_offre", nom_fichier)
+def extraire_infos_offre(texte_offre, nom_fichier=None, secours=True):
+    """Extrait les infos d'une offre (objet InfosOffre) puis les complète en Python (plan B : voir extraire_infos_cv)."""
+    try:
+        infos = extraire_avec_llm(texte_offre, PROMPT_OFFRE, InfosOffre, "document_offre", nom_fichier)
+    except Exception as erreur:
+        if not secours:
+            raise
+        return plan_b(erreur, nom_fichier, lambda motif: completer_offre(infos_offre_sans_llm(texte_offre, motif)))
     return completer_offre(infos)
+
+
+def plan_b(erreur, document, extraction_sans_llm):
+    """Note l'échec dans le journal et lance l'extraction sans LLM (jamais mise en cache : le LLM sera réessayé)."""
+    motif = motif_plan_b(erreur)
+    print(f"[plan B] {document} : {motif} ({type(erreur).__name__}) -> extraction sans LLM")
+    journaliser({"evenement": "plan_b", "document": document, "motif": motif,
+                 "erreur": f"{type(erreur).__name__}: {str(erreur)[:300]}"})
+    return extraction_sans_llm(motif)
 
 
 def extraire_cv_et_offre(texte_cv, nom_cv, texte_offre, nom_offre):
@@ -526,10 +714,10 @@ def preparer_donnees(infos_cv, infos_offre, resultat_matching):
         "competences_requises_manquantes": resultat_matching["manquantes_requises"],
         "competences_souhaitees_manquantes": resultat_matching["manquantes_souhaitees"],
     }
-    cv = infos_cv.model_dump()
+    cv = infos_cv.model_dump(exclude={"plan_b"})
     cv["statut_diplome"] = statut_diplome(infos_cv.formation)  # donnée explicite (anti-déduction)
 
-    donnees = {"cv": cv, "offre": infos_offre.model_dump(), "resultat_matching": matching}
+    donnees = {"cv": cv, "offre": infos_offre.model_dump(exclude={"plan_b"}), "resultat_matching": matching}
     return json.dumps(donnees, ensure_ascii=False, indent=2)
 
 
@@ -550,8 +738,41 @@ def chemin_cache_texte(prefixe, nom_cv, nom_offre):
     return DOSSIER_CACHE / f"{prefixe}_{Path(nom_cv).stem}__{Path(nom_offre).stem}__{VERSION_PROMPTS}.txt"
 
 
+MESSAGE_SECOURS = ("*Feedback simplifié : le modèle de langage n'a pas répondu. Ce résumé est calculé en Python "
+                   "à partir du score ; relancez l'analyse plus tard pour obtenir un feedback rédigé.*")
+
+
+def liste_texte(elements):
+    return ", ".join(elements) if elements else "aucune"
+
+
+def feedback_minimal(resultat):
+    """Feedback de secours, SANS LLM : score, compétences présentes et manquantes (rien n'est inventé)."""
+    lignes = [MESSAGE_SECOURS, "", "### Votre score",
+              f"Votre score est de **{resultat['score_final']:.1f}/100**."]
+    if resultat.get("plafond_applique"):
+        lignes.append(f"Il est plafonné car {resultat['couverture_requises']:g} % des compétences requises sont couvertes.")
+    lignes += ["", "### Compétences présentes", liste_texte(resultat["presentes"])]
+    if resultat["proches"]:
+        lignes += ["", "### Compétences proches", liste_texte(resultat["proches"])]
+    lignes += ["", "### Compétences à développer",
+               f"- Requises manquantes : {liste_texte(resultat['manquantes_requises'])}",
+               f"- Souhaitées manquantes : {liste_texte(resultat['manquantes_souhaitees'])}"]
+    return "\n".join(lignes)
+
+
+def synthese_minimale(infos_cv, resultat):
+    """Synthèse recruteur de secours, SANS LLM."""
+    return "\n".join([MESSAGE_SECOURS, "",
+                      f"**Adéquation :** {resultat['score_final']:.1f}/100.  ",
+                      f"**Compétences présentes :** {liste_texte(resultat['presentes'])}.  ",
+                      f"**Requises manquantes :** {liste_texte(resultat['manquantes_requises'])}.  ",
+                      f"**Souhaitées manquantes :** {liste_texte(resultat['manquantes_souhaitees'])}."])
+
+
 def generer_feedback_candidat_stream(infos_cv, infos_offre, resultat_matching, nom_cv=None, nom_offre=None):
-    """Générateur : renvoie (yield) le feedback de plus en plus complet, au fur et à mesure de l'écriture."""
+    """Générateur : renvoie (yield) le feedback de plus en plus complet, au fur et à mesure de l'écriture.
+    Si le LLM échoue (avant ou pendant l'écriture) ou ne renvoie rien : feedback minimal calculé en Python."""
     # Cache : si le feedback existe déjà, on le renvoie en une fois
     chemin = chemin_cache_texte("feedback", nom_cv, nom_offre)
     if chemin and chemin.exists():
@@ -562,18 +783,27 @@ def generer_feedback_candidat_stream(infos_cv, infos_offre, resultat_matching, n
         {"role": "system", "content": PROMPT_FEEDBACK_CANDIDAT},
         {"role": "user", "content": preparer_donnees(infos_cv, infos_offre, resultat_matching)},
     ]
-    flux = envoyer_requete(messages, TEMPERATURE_REDACTION, MAX_TOKENS_REDACTION, REASONING_REDACTION, stream=True)
-
     texte_brut = ""
-    for morceau in flux:
-        # Chaque morceau contient quelques mots (ou rien du tout)
-        if morceau.choices and morceau.choices[0].delta.content:
-            texte_brut += morceau.choices[0].delta.content
-            yield retirer_raisonnement(texte_brut)  # texte complet depuis le début (format attendu par Gradio)
+    try:
+        flux = envoyer_requete(messages, TEMPERATURE_REDACTION, MAX_TOKENS_REDACTION, REASONING_REDACTION, stream=True)
+        for morceau in flux:
+            # Chaque morceau contient quelques mots (ou rien du tout)
+            if morceau.choices and morceau.choices[0].delta.content:
+                texte_brut += morceau.choices[0].delta.content
+                yield retirer_raisonnement(texte_brut)  # texte complet depuis le début (format attendu par Gradio)
+    except Exception as erreur:   # quota, réseau, coupure pendant l'écriture... : on ne bloque pas l'utilisateur
+        journaliser({"evenement": "feedback_secours", "document": f"{nom_cv}__{nom_offre}",
+                     "motif": motif_plan_b(erreur), "erreur": f"{type(erreur).__name__}: {str(erreur)[:300]}"})
+        yield feedback_minimal(resultat_matching)    # remplace un éventuel début de texte coupé
+        return
 
-    # Fin du flux : on enregistre le texte final dans le cache
+    # Fin du flux : on enregistre le texte final dans le cache (jamais le feedback de secours)
     texte = retirer_raisonnement(texte_brut)
-    if chemin and texte:
+    if not texte:
+        journaliser({"evenement": "feedback_secours", "document": f"{nom_cv}__{nom_offre}", "motif": "réponse vide"})
+        yield feedback_minimal(resultat_matching)
+        return
+    if chemin:
         DOSSIER_CACHE.mkdir(parents=True, exist_ok=True)
         chemin.write_text(texte, encoding="utf-8")
 
@@ -587,7 +817,7 @@ def generer_feedback_candidat(infos_cv, infos_offre, resultat_matching, nom_cv=N
 
 
 def generer_synthese_recruteur(infos_cv, infos_offre, resultat_matching, nom_cv=None, nom_offre=None):
-    """Synthèse de 4-5 lignes pour un recruteur (avec cache)."""
+    """Synthèse de 4-5 lignes pour un recruteur (avec cache). Si le LLM échoue : synthèse minimale en Python."""
     chemin = chemin_cache_texte("synthese", nom_cv, nom_offre)
     if chemin and chemin.exists():
         return chemin.read_text(encoding="utf-8")
@@ -596,9 +826,17 @@ def generer_synthese_recruteur(infos_cv, infos_offre, resultat_matching, nom_cv=
         {"role": "system", "content": PROMPT_SYNTHESE_RECRUTEUR},
         {"role": "user", "content": preparer_donnees(infos_cv, infos_offre, resultat_matching)},
     ]
-    texte = retirer_raisonnement(appeler_llm(messages, TEMPERATURE_REDACTION, MAX_TOKENS_REDACTION, REASONING_REDACTION))
+    try:
+        texte = retirer_raisonnement(appeler_llm(messages, TEMPERATURE_REDACTION, MAX_TOKENS_REDACTION,
+                                                 REASONING_REDACTION))
+    except Exception as erreur:
+        journaliser({"evenement": "synthese_secours", "document": f"{nom_cv}__{nom_offre}",
+                     "motif": motif_plan_b(erreur), "erreur": f"{type(erreur).__name__}: {str(erreur)[:300]}"})
+        texte = ""
+    if not texte:
+        return synthese_minimale(infos_cv, resultat_matching)
 
-    if chemin and texte:
+    if chemin:
         DOSSIER_CACHE.mkdir(parents=True, exist_ok=True)
         chemin.write_text(texte, encoding="utf-8")
     return texte

@@ -156,6 +156,8 @@ def score_profil(sim):
 
 def score_experience(infos_cv, infos_offre):
     """Années du CV / minimum demandé (plafonné à 1). Sans minimum, comparaison des niveaux. None si rien n'est demandé."""
+    if getattr(infos_cv, "plan_b", ""):   # CV lu sans LLM : pas de dates fiables -> partie retirée du calcul
+        return None, "non évaluée (analyse simplifiée)"
     annees, minimum = infos_cv.annees_experience_total, infos_offre.annees_experience_min
     if minimum is not None:
         if minimum <= 0:

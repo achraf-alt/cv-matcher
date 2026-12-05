@@ -1,0 +1,48 @@
+Offre d'emploi fictive (test) - Data Engineer confirmé(e) - Groupe fictif DataSphere, Rabat
+
+À PROPOS DE NOUS
+DataSphere est un groupe fictif spécialisé dans les services numériques pour la banque, l'assurance et la distribution, présent dans quatre pays et comptant plus de 900 collaborateurs. Notre pôle Data accompagne les clients de la stratégie à la mise en production. DataSphere est un groupe fictif spécialisé dans les services numériques pour la banque, l'assurance et la distribution, présent dans quatre pays et comptant plus de 900 collaborateurs. Notre pôle Data accompagne les clients de la stratégie à la mise en production. DataSphere est un groupe fictif spécialisé dans les services numériques pour la banque, l'assurance et la distribution, présent dans quatre pays et comptant plus de 900 collaborateurs. Notre pôle Data accompagne les clients de la stratégie à la mise en production. 
+
+CONTEXTE DU POSTE
+Dans le cadre de la modernisation de la plateforme de données d'un grand client, nous renforçons l'équipe avec un ou une Data Engineer. Le projet comprend la migration d'un entrepôt historique vers le cloud et la mise en place de flux temps réel. Dans le cadre de la modernisation de la plateforme de données d'un grand client, nous renforçons l'équipe avec un ou une Data Engineer. Le projet comprend la migration d'un entrepôt historique vers le cloud et la mise en place de flux temps réel. Dans le cadre de la modernisation de la plateforme de données d'un grand client, nous renforçons l'équipe avec un ou une Data Engineer. Le projet comprend la migration d'un entrepôt historique vers le cloud et la mise en place de flux temps réel. 
+
+VOS MISSIONS
+- Concevoir et développer des pipelines de données batch et temps réel
+- Migrer les traitements existants vers une architecture cloud (AWS)
+- Industrialiser les flux avec Airflow et les déployer via des chaînes CI/CD
+- Modéliser les données pour l'entrepôt et les usages analytiques
+- Mettre en place des contrôles de qualité et de supervision des données
+- Optimiser les performances des traitements Spark
+- Rédiger la documentation technique et les dossiers d'exploitation
+- Participer aux rituels agiles (Scrum) et aux revues de code
+- Accompagner les data scientists dans la mise en production des modèles
+- Assurer une veille technologique sur l'écosystème data
+- Contribuer aux réponses aux appels d'offres sur la partie technique
+- Former les profils juniors de l'équipe
+
+COMPÉTENCES REQUISES
+- Python et SQL avancés
+- Apache Spark
+- Airflow
+- AWS (S3, Glue, Redshift)
+- Docker
+- Git et CI/CD
+
+COMPÉTENCES SOUHAITÉES
+- Kafka
+- Terraform
+- dbt
+- Kubernetes
+- Power BI
+
+PROFIL RECHERCHÉ
+Diplôme d'ingénieur ou Master en informatique ou data. Au moins 3 ans d'expérience en data engineering. Français courant et anglais professionnel. Vous êtes rigoureux, autonome et à l'aise pour communiquer. Vous êtes rigoureux, autonome et à l'aise pour communiquer. 
+
+CE QUE NOUS OFFRONS
+Télétravail partiel, mutuelle, formations certifiantes, plan de carrière, prime annuelle, environnement international et projets variés. Télétravail partiel, mutuelle, formations certifiantes, plan de carrière, prime annuelle, environnement international et projets variés. Télétravail partiel, mutuelle, formations certifiantes, plan de carrière, prime annuelle, environnement international et projets variés. Télétravail partiel, mutuelle, formations certifiantes, plan de carrière, prime annuelle, environnement international et projets variés. 
+
+PROCESSUS DE RECRUTEMENT
+Un premier échange avec les ressources humaines, un entretien technique avec un étude de cas, puis une rencontre avec le manager. Un premier échange avec les ressources humaines, un entretien technique avec un étude de cas, puis une rencontre avec le manager. Un premier échange avec les ressources humaines, un entretien technique avec un étude de cas, puis une rencontre avec le manager. 
+
+ENGAGEMENTS
+Nous étudions toutes les candidatures sans distinction et veillons à l'égalité des chances tout au long du processus. Nous étudions toutes les candidatures sans distinction et veillons à l'égalité des chances tout au long du processus. Nous étudions toutes les candidatures sans distinction et veillons à l'égalité des chances tout au long du processus. Nous étudions toutes les candidatures sans distinction et veillons à l'égalité des chances tout au long du processus. 

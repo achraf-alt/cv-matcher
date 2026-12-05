@@ -8,6 +8,7 @@ DOMAINES_CV = {
     "cv_scanne": "java",
     # jeu de test
     "cv_test_nlp_synonymes": "data", "cv_test_comptable": "compta",
+    "CV_Achraf_Lakbidi_PFE": "data",   # vrai CV d'un membre du binôme (1 page dense)
 }
 
 DOMAINES_OFFRES = {

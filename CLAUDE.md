@@ -34,7 +34,7 @@ cv-matcher/
 ├── app.py       (interface Gradio : onglet Candidat, onglet Recruteur)
 ├── test_llm.py  (test de connexion au LLM)
 ├── verif_extraction.py (vérifie que les JSON du cache n'inventent rien)
-├── tests/       (pytest 43 tests, eval.py 34 règles, calibrer.py, jeu.py, attendus.py, creer_jeu_de_donnees.py, exemples/)
+├── tests/       (pytest 63 tests, eval.py 35 règles, resistance.py, calibrer.py, jeu.py, attendus.py, creer_jeu_de_donnees.py, exemples/)
 ├── data/cache/  (JSON extraits <cle>__v2.json + feedback_/synthese_ ..__v2.txt : évite de rappeler le LLM)
 ├── resultats/calibration.md     (seuils du matching v2 + historique v1, comparaison sémantique / TF-IDF)
 ├── resultats/evaluation.md      (généré par tests/eval.py)
@@ -112,7 +112,7 @@ cv-matcher/
     "per-day") arrête tout sans essayer les secours ; options refusées par un modèle (400) retirées et mémorisées.
   - `verification.verifier_texte_genere` relit feedback et synthèse (diplôme supposé, niveau de langue, compétence absente
     en point fort ou conseillée, pourcentage inventé) ; `detecter_injection` signale les consignes visibles dans un CV.
-  - Banc : `python -m pytest tests -q` (43 tests, 0 appel) ; `python tests/eval.py` (34/34 règles, 0 appel si en cache).
+  - Banc : `python -m pytest tests -q` (63 tests, 0 appel) ; `python tests/eval.py` (35/35 règles, 0 appel si en cache).
   - Jeu de données régénérable : `python tests/creer_jeu_de_donnees.py` (le CV scanné nécessite l'OCR : ~10-90 s).
 - Dépôt Git créé (commit initial 12f9bdf). Ne pas commiter / pousser sans demande de l'utilisateur ;
   le push GitHub attend l'adresse du dépôt de l'utilisateur.
@@ -139,3 +139,12 @@ cv-matcher/
   cv_test_data_scientist (81,4), cv_junior_sans_experience (52,6), cv_test_developpeur_web (10,0). La synthèse « bonne »
   garde VOLONTAIREMENT son alerte diplôme (exemple de vérification pour le jury). Vérificateur : règles 5 (nom de champ
   recopié) et 6 (profil dit similaire alors que < 50) ajoutées ; bilan dans `resultats/hallucinations.md` section 8.
+- Robustesse LLM (05/12/2026) : `MAX_TOKENS_EXTRACTION = 3000` (800 coupait le JSON d'un CV dense : vrai CV = 881 tokens,
+  CV très dense = 1702), relance à 6000 si `finish_reason = length`, `lire_json` (json-repair + `valider_tolerant`),
+  journal `data/logs/extractions.jsonl` (verrou : écritures parallèles), client `timeout=90, max_retries=1`.
+  Plan B : `extraire_infos_cv/offre(..., secours=True)` -> `infos_*_sans_llm` (champ `plan_b` = motif, jamais en cache),
+  expérience non évaluée ; `feedback_minimal` / `synthese_minimale` (préfixe `MESSAGE_SECOURS`). tests/jeu.py utilise
+  `secours=False`. app.py : aucune exception vers Gradio (`html_erreur` remplace la carte de progression).
+  Consigne « description courte » ajoutée SANS changer VERSION_PROMPTS (exception assumée, cache v2 conservé).
+  Tests : 63 pytest (dont tests/test_pannes_llm.py, mocks), eval 35/35, `tests/resistance.py` 10/10 sans plantage.
+  Vrai CV de l'utilisateur dans data/test/cvs/ (données personnelles : demander avant tout commit/push).

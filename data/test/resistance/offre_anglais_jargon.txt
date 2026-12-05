@@ -1,0 +1,24 @@
+Fictional job ad (test) - Senior MLE / MLOps, fast-growing scale-up (remote-first)
+
+We're looking for a rockstar MLE to own the E2E ML lifecycle, from POC to prod, and ship models at scale.
+
+What you'll do:
+- Own feature pipelines, the feature store and the model registry; drive our MLOps maturity (CI/CD/CT)
+- Ship low-latency inference services (p99 < 50 ms) on k8s with autoscaling and canary rollouts
+- Build RAG and LLM-powered features: embeddings, vector DBs, prompt eval harnesses, guardrails
+- Run A/B tests and monitor drift, SLOs and on-call for the ML platform
+- Partner with DS, DE and PMs in a cross-functional squad; mentor juniors
+
+Must-haves:
+- 5+ years of experience in ML engineering
+- Strong Python, PyTorch, SQL
+- Docker, Kubernetes, Terraform (IaC)
+- MLflow or similar experiment tracking, Airflow
+- Cloud: GCP or AWS
+
+Nice to have:
+- LLMOps, LangChain, Hugging Face
+- Kafka, Spark
+- Go or Rust
+
+Fluent English required. Competitive comp + equity, WFH budget, 30 days PTO.

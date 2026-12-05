@@ -12,6 +12,7 @@ import pymupdf
 TAILLE_MAX_OCTETS = 10 * 1024 * 1024   # 10 Mo
 MIN_CARACTERES = 100                    # en dessous : probablement un PDF scanné (image sans texte)
 MIN_MOTS_OFFRE = 30                     # une offre plus courte est refusée
+MIN_MOTS_CV = 5                         # CV plus court : rien à analyser (fichier vide ou image non lisible)
 FORMATS_ACCEPTES = {".pdf", ".docx", ".txt"}
 OCR_PAGES_MAX = 3                       # l'OCR est lent : on se limite aux 3 premières pages
 TAILLE_TEXTE_INVISIBLE = 3              # police plus petite que 3 pt : texte considéré comme caché
@@ -36,6 +37,8 @@ def nettoyer_texte(texte):
     """Ligatures, caractères invisibles, emojis, césures, puces, espaces et lignes vides en trop."""
     texte = unicodedata.normalize("NFKC", texte)   # ligatures (ﬁ -> fi, ﬂ -> fl), espaces insécables -> espaces
     texte = CARACTERES_INVISIBLES.sub("", texte)
+    # Caractères de contrôle (ex. \x00 : virgule arabe mal décodée dans certains PDF) -> espace
+    texte = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", texte)
     texte = CESURE.sub(r"\1\2", texte)
     texte = PUCES.sub("- ", texte)                 # toutes les puces deviennent "- " (avant les emojis : ➤ en fait partie)
     texte = EMOJIS.sub("", texte)
@@ -204,11 +207,14 @@ def lire_document(chemin, ocr=True):
 
     if len(texte) >= MIN_CARACTERES:
         return texte
-    if extension == ".pdf":  # presque pas de texte : probablement un scan -> OCR (si activé)
-        if ocr:
-            texte_ocr = nettoyer_texte(ocr_pdf(chemin))
-            if len(texte_ocr) >= MIN_CARACTERES:
-                return texte_ocr
+    if extension == ".pdf" and ocr:  # presque pas de texte : peut-être un scan -> OCR
+        texte_ocr = nettoyer_texte(ocr_pdf(chemin))
+        if len(texte_ocr) > len(texte):
+            texte = texte_ocr
+    # Un CV court mais lisible (quelques lignes) est analysé quand même : le score sera simplement faible
+    if len(texte.split()) >= MIN_MOTS_CV:
+        return texte
+    if extension == ".pdf":
         raise ErreurLecture(f"CV scanné : qualité insuffisante (« {nom} »). Le texte n'a pas pu être lu ; "
                             "utilisez un PDF contenant du texte sélectionnable.")
     raise ErreurLecture(f"Presque aucun texte trouvé dans « {nom} » : vérifiez le contenu du fichier.")

@@ -84,10 +84,12 @@ Puis ouvrir **http://127.0.0.1:7860** dans un navigateur.
 
 | Commande | Rôle | Appels LLM |
 |---|---|---|
-| `python -m pytest tests -q` | 43 tests : lecture, nettoyage, normalisation, vérification, modèles de secours (simulés) | 0 |
-| `python tests/eval.py` | banc d'évaluation : 34 règles attendues sur le jeu de données, tableau réussi / échoué (`resultats/evaluation.md`) | 0 si tout est en cache |
+| `python -m pytest tests -q` | 63 tests : lecture, nettoyage, normalisation, vérification, modèles de secours, **pannes du LLM simulées** (JSON coupé, texte vide, 429, quota, réseau) | 0 |
+| `python tests/eval.py` | banc d'évaluation : 35 règles attendues sur le jeu de données, tableau réussi / échoué (`resultats/evaluation.md`) | 0 si tout est en cache |
 | `python tests/calibrer.py` | aide au réglage des seuils (jeu de calibrage uniquement) | 0 si tout est en cache |
 | `python tests/creer_jeu_de_donnees.py` | régénère les CV et offres fictifs du banc de test | 0 |
+| `python tests/creer_cas_resistance.py` | crée les documents difficiles de `data/test/resistance/` (CV dense, 5 pages, arabe, presque vide, tableaux, PDF corrompu, offres longue et jargon) | 0 |
+| `python tests/resistance.py` | **test de résistance** : analyse complète de chaque cas difficile, tableau dans `resultats/resistance.md` | 0 si tout est en cache |
 | `python verif_extraction.py` | vérifie que les JSON extraits n'inventent rien | 0 |
 | `python llm.py` | test complet sur une paire CV × offre (extraction, feedback, synthèse) | 0 à 4 |
 
@@ -112,6 +114,9 @@ Si le quota du jour est atteint pendant `tests/eval.py`, le script s'arrête pro
 | Modèle gratuit saturé ou en panne | backoff puis **modèles de secours** automatiques ; arrêt propre si le quota du jour est atteint |
 | Feedback qui invente (chiffre, diplôme « en cours », niveau de langue) | `verification.py` relit chaque texte (0 appel) et affiche un avertissement discret |
 | Résultats en cache périmés après un changement de prompt | version des prompts (`v2`) dans la clé de cache |
+| JSON du LLM coupé sur un CV dense (« réponse mal formée ») | limite de 3 000 tokens (800 auparavant) ; si `finish_reason = length`, nouvel essai à 6 000 ; réflexion coupée pour l'extraction ; descriptions courtes ; réparation légère du JSON (`json-repair`) et validation tolérante ; journal `data/logs/extractions.jsonl` (réponse brute, finish_reason, tokens) |
+| LLM indisponible (quota, réseau, saturation, réponse inexploitable) | **plan B sans LLM** : compétences et langues repérées avec le dictionnaire de `synonymes.py`, score calculé normalement, bandeau « Analyse simplifiée » ; feedback et synthèse minimaux générés en Python |
+| Erreur affichée deux fois, carte de progression bloquée | une seule carte de message remplace la carte de progression ; seuls un fichier illisible ou une offre trop courte arrêtent l'analyse |
 
 ## Structure des fichiers
 
@@ -132,11 +137,13 @@ cv-matcher/
 │   └── icons/             Icônes Lucide (licence ISC, voir LICENSE-lucide.txt), insérées en SVG
 ├── data/
 │   ├── cvs/, offres/      Jeu de CALIBRAGE (documents fictifs)
-│   ├── test/              Jeu de TEST (jamais utilisé pour régler les seuils)
-│   └── cache/             Résultats du LLM mis en cache (non versionné)
+│   ├── test/              Jeu de TEST (jamais utilisé pour régler les seuils) ; test/resistance/ : cas difficiles
+│   ├── cache/             Résultats du LLM mis en cache (non versionné)
+│   └── logs/              Journal des extractions (non versionné)
 ├── resultats/
 │   ├── calibration.md     Calibration des seuils (v2 et historique v1), comparaison avec TF-IDF
-│   ├── evaluation.md      Résultat du banc d'évaluation (34 règles)
+│   ├── evaluation.md      Résultat du banc d'évaluation (35 règles)
+│   ├── resistance.md      Résultat du test de résistance
 │   ├── hallucinations.md  Évaluation des hallucinations du feedback
 │   └── performances.md    Temps par étape avant / après optimisation
 ├── requirements.txt       Dépendances Python
@@ -168,5 +175,7 @@ Points de conception :
 - **Dictionnaire de synonymes** limité aux métiers du jeu de données (data, web, Java, comptabilité) : une compétence inconnue n'est reconnue qu'à l'identique.
 - **Plafond selon la couverture** : le score final ne dépasse pas 10 + le pourcentage de compétences requises couvertes (un CV sans aucune compétence requise reste à 10/100 au plus). Règle simple mais sévère pour un CV qui ne couvre qu'une compétence sur cinq (plafonné à 30).
 - **Hallucinations résiduelles** dans le feedback : la vérification automatique en détecte une partie (chiffres, diplôme, langues, compétences absentes), pas toutes. Voir `resultats/hallucinations.md`.
+- **Plan B (sans LLM) optimiste** : il repère toutes les compétences connues du texte et n'évalue pas l'expérience ; sur le vrai CV du jeu de test, il donne 82,5 contre 63,4 avec le LLM. Le bandeau « Analyse simplifiée » le signale.
+- **CV en arabe** : les noms d'outils en caractères latins sont reconnus ; les compétences écrites en arabe ne le sont pas (dictionnaire en français et en anglais).
 - **OCR** lent (plusieurs secondes par page) et sensible à la qualité du scan ; les zones de texte des fichiers Word ne sont pas lues.
 - **Années d'expérience** comptées jusqu'à la date du jour pour un poste « présent » ; les stages sont comptés comme de l'expérience.

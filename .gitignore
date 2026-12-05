@@ -3,3 +3,5 @@
 __pycache__/
 *.pyc
 data/cache/
+data/logs/
+data/test/cvs/CV_Achraf_Lakbidi_PFE.pdf

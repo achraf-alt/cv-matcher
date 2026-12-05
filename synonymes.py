@@ -122,6 +122,8 @@ def present_dans_texte(nom, texte_cle):
     """Vrai si la compétence (ou l'un de ses synonymes) apparaît comme mot entier dans texte_cle (déjà passé par cle())."""
     if canonique(nom) == "Tableau":   # "tableau de bord" n'est pas le logiciel Tableau
         texte_cle = re.sub(r"tableaux? de bords?", " ", texte_cle)
+    if canonique(nom) == "Business Intelligence":   # le "BI" de "Power BI" n'est pas la compétence BI
+        texte_cle = re.sub(r"power ?bi", " ", texte_cle)
     for variante in variantes_de(nom):
         if len(variante) <= 1:
             continue
@@ -139,3 +141,16 @@ def normaliser_langues(liste):
             if nom and nom not in resultat:
                 resultat.append(nom)
     return resultat
+
+
+# --- Plan B (sans LLM) : recherche directe des termes connus dans un texte ---
+def competences_dans_texte(texte):
+    """Compétences du dictionnaire présentes dans le texte (nom canonique, ordre du dictionnaire).
+    Limite : une compétence absente du dictionnaire n'est pas trouvée."""
+    texte_cle = cle(texte)
+    return [nom for nom in SYNONYMES if present_dans_texte(nom, texte_cle)]
+
+
+def langues_dans_texte(texte):
+    """Langues connues citées dans le texte ("English", "Arabe"...) -> noms canoniques."""
+    return normaliser_langues([texte])
