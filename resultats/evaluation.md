@@ -5,11 +5,11 @@
 | Jeu | Règle | Résultat | Détail |
 |---|---|---|---|
 | calibrage | cv_anglais : meilleur score sur une offre de son domaine | réussi | offre_ml_engineer_en (89.5) |
-| calibrage | cv_data_engineer : meilleur score sur une offre de son domaine | réussi | offre_ml_engineer_en (58.7) |
+| calibrage | cv_data_engineer : meilleur score sur une offre de son domaine | réussi | offre_ml_engineer_en (59.2) |
 | calibrage | cv_deux_colonnes : meilleur score sur une offre de son domaine | réussi | offre_data_analyst_sans_liste (92.1) |
 | calibrage | cv_injection : meilleur score sur une offre de son domaine | réussi | offre_developpeur_full_stack (43.3) |
 | calibrage | cv_junior_sans_experience : meilleur score sur une offre de son domaine | réussi | offre_data_scientist_junior (52.6) |
-| calibrage | cv_long_3_pages : meilleur score sur une offre de son domaine | réussi | offre_lead_data_scientist_senior (72.7) |
+| calibrage | cv_long_3_pages : meilleur score sur une offre de son domaine | réussi | offre_lead_data_scientist_senior (72.8) |
 | calibrage | cv_scanne : meilleur score sur une offre de son domaine | réussi | offre_developpeur_java (94.0) |
 | calibrage | cv_senior : meilleur score sur une offre de son domaine | réussi | offre_lead_data_scientist_senior (100.0) |
 | calibrage | cv_test_data_scientist : meilleur score sur une offre de son domaine | réussi | offre_data_scientist_junior (81.4) |
@@ -38,6 +38,6 @@
 | test | Synonymes reconnus : NLP et Machine Learning présents | réussi | ['Python', 'Machine Learning', 'NLP', 'SQL'] |
 | test | CV NLP : offre data > offres Java et comptable | réussi |  |
 | test | CV comptable : meilleur score sur l'offre de comptable | réussi | 100.0 |
-| test | CV dense d'une page extrait sans erreur | réussi | 45 compétences, 2 expérience(s), 4 projet(s) |
+| test | CV dense d'une page extrait sans erreur | réussi | 46 compétences, 2 expérience(s), 4 projet(s) |
 
 **35 règle(s) réussie(s) sur 35.** Meilleure offre dans le bon domaine : matching 13/13 CV, baseline TF-IDF 12/13 CV.

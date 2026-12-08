@@ -42,6 +42,14 @@ SYNONYMES = {
     "Java": [], "Spring Boot": ["spring", "springboot"],
     "API REST": ["rest api", "api restful", "restful api", "apis rest", "web services rest"],
     "CI/CD": ["ci cd", "integration continue", "continuous integration"],
+    # Termes contenant "/" à ne JAMAIS découper (voir decouper)
+    "PL/SQL": ["plsql", "pl sql"], "UI/UX": ["ui ux"], "TCP/IP": ["tcp ip"],
+    "A/B Testing": ["ab testing", "a/b test", "ab test", "tests a/b"],
+    # Data engineering
+    "ETL": ["extract transform load", "extraction transformation chargement",
+            "pipeline de donnees", "pipelines de donnees", "data pipeline", "data pipelines"],
+    "ELT": ["extract load transform"],
+    "S3": ["amazon s3", "aws s3"], "MinIO": [],
     "PostgreSQL": ["postgres"], "MongoDB": ["mongo"], "Jest": [],
     "Comptabilité générale": ["comptabilite", "comptabilite generale", "general accounting", "accounting"],
     "Fiscalité": ["fiscalite", "taxation", "tax"],
@@ -96,7 +104,19 @@ def decouper(competence):
     Une expression connue du dictionnaire n'est jamais découpée ("traitement automatique du langage")."""
     if cle(competence) in INDEX_COMPETENCES:
         return [competence]
-    return [morceau for morceau in SEPARATEURS.split(competence) if morceau and len(cle(morceau)) > 0]
+    morceaux = []
+    for morceau in SEPARATEURS.split(competence):
+        if not morceau or not cle(morceau):
+            continue
+        # "/" : "ETL / ELT" -> "ETL", "ELT" ; mais un terme connu reste entier ("CI/CD", "HTML/CSS", "PL/SQL"),
+        # et on ne découpe pas si une partie fait moins de 2 caractères ("A/B")
+        parties = [p.strip() for p in morceau.split("/")]
+        if (len(parties) > 1 and cle(morceau) not in INDEX_COMPETENCES
+                and all(len(cle(p)) >= 2 for p in parties)):
+            morceaux += parties
+        else:
+            morceaux.append(morceau)
+    return morceaux
 
 
 def normaliser_competences(liste):

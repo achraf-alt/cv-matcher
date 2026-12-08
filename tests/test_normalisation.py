@@ -99,3 +99,22 @@ def test_power_bi_n_est_pas_business_intelligence():
     from synonymes import competences_dans_texte
     assert "Business Intelligence" not in competences_dans_texte("Tableaux de bord sous Power BI et PowerBI")
     assert "Business Intelligence" in competences_dans_texte("Master Business Intelligence, outils de BI")
+
+
+def test_decoupage_sur_slash_sauf_termes_connus():
+    from synonymes import normaliser_competences
+    assert normaliser_competences(["ETL / ELT"]) == ["ETL", "ELT"]
+    assert normaliser_competences(["Talend/Informatica"]) == ["Talend", "Informatica"]
+    assert normaliser_competences(["CI/CD", "HTML / CSS", "PL/SQL", "A/B testing"]) == ["CI/CD", "HTML/CSS", "PL/SQL",
+                                                                                        "A/B Testing"]
+
+
+def test_s3_retrouve_dans_le_cv_par_le_dictionnaire():
+    from llm import InfosCV, completer_cv
+    texte_cv = "Compétences : Python, Docker, MinIO (S3), PostgreSQL"
+    infos = completer_cv(InfosCV(competences=["Python", "Docker", "MinIO", "PostgreSQL"]), texte_cv)
+    assert "S3" in infos.competences
+
+
+def test_pipelines_de_donnees_comptent_comme_etl():
+    assert present_dans_texte("ETL", cle("Conception de pipelines de données avec Spark et Airflow"))

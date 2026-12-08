@@ -34,7 +34,7 @@ cv-matcher/
 ├── app.py       (interface Gradio : onglet Candidat, onglet Recruteur)
 ├── test_llm.py  (test de connexion au LLM)
 ├── verif_extraction.py (vérifie que les JSON du cache n'inventent rien)
-├── tests/       (pytest 63 tests, eval.py 35 règles, resistance.py, calibrer.py, jeu.py, attendus.py, creer_jeu_de_donnees.py, exemples/)
+├── tests/       (pytest 67 tests, eval.py 35 règles, resistance.py, calibrer.py, jeu.py, attendus.py, creer_jeu_de_donnees.py, exemples/)
 ├── data/cache/  (JSON extraits <cle>__v2.json + feedback_/synthese_ ..__v2.txt : évite de rappeler le LLM)
 ├── resultats/calibration.md     (seuils du matching v2 + historique v1, comparaison sémantique / TF-IDF)
 ├── resultats/evaluation.md      (généré par tests/eval.py)
@@ -112,7 +112,7 @@ cv-matcher/
     "per-day") arrête tout sans essayer les secours ; options refusées par un modèle (400) retirées et mémorisées.
   - `verification.verifier_texte_genere` relit feedback et synthèse (diplôme supposé, niveau de langue, compétence absente
     en point fort ou conseillée, pourcentage inventé) ; `detecter_injection` signale les consignes visibles dans un CV.
-  - Banc : `python -m pytest tests -q` (63 tests, 0 appel) ; `python tests/eval.py` (35/35 règles, 0 appel si en cache).
+  - Banc : `python -m pytest tests -q` (67 tests, 0 appel) ; `python tests/eval.py` (35/35 règles, 0 appel si en cache).
   - Jeu de données régénérable : `python tests/creer_jeu_de_donnees.py` (le CV scanné nécessite l'OCR : ~10-90 s).
 - Dépôt Git créé (commit initial 12f9bdf). Ne pas commiter / pousser sans demande de l'utilisateur ;
   le push GitHub attend l'adresse du dépôt de l'utilisateur.
@@ -146,5 +146,5 @@ cv-matcher/
   expérience non évaluée ; `feedback_minimal` / `synthese_minimale` (préfixe `MESSAGE_SECOURS`). tests/jeu.py utilise
   `secours=False`. app.py : aucune exception vers Gradio (`html_erreur` remplace la carte de progression).
   Consigne « description courte » ajoutée SANS changer VERSION_PROMPTS (exception assumée, cache v2 conservé).
-  Tests : 63 pytest (dont tests/test_pannes_llm.py, mocks), eval 35/35, `tests/resistance.py` 10/10 sans plantage.
+  Tests : 67 pytest (dont tests/test_pannes_llm.py, mocks), eval 35/35, `tests/resistance.py` 10/10 sans plantage.
   Vrai CV de l'utilisateur dans data/test/cvs/ (données personnelles : demander avant tout commit/push).

@@ -84,7 +84,7 @@ Puis ouvrir **http://127.0.0.1:7860** dans un navigateur.
 
 | Commande | Rôle | Appels LLM |
 |---|---|---|
-| `python -m pytest tests -q` | 63 tests : lecture, nettoyage, normalisation, vérification, modèles de secours, **pannes du LLM simulées** (JSON coupé, texte vide, 429, quota, réseau) | 0 |
+| `python -m pytest tests -q` | 67 tests : lecture, nettoyage, normalisation, vérification, modèles de secours, **pannes du LLM simulées** (JSON coupé, texte vide, 429, quota, réseau) | 0 |
 | `python tests/eval.py` | banc d'évaluation : 35 règles attendues sur le jeu de données, tableau réussi / échoué (`resultats/evaluation.md`) | 0 si tout est en cache |
 | `python tests/calibrer.py` | aide au réglage des seuils (jeu de calibrage uniquement) | 0 si tout est en cache |
 | `python tests/creer_jeu_de_donnees.py` | régénère les CV et offres fictifs du banc de test | 0 |

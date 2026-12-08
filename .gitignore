@@ -5,3 +5,17 @@ __pycache__/
 data/cache/
 data/logs/
 data/test/cvs/CV_Achraf_Lakbidi_PFE.pdf
+
+# Fichiers de compilation LaTeX du rapport (rapport/main.pdf est gardé)
+rapport/*.aux
+rapport/*.log
+rapport/*.toc
+rapport/*.lof
+rapport/*.lot
+rapport/*.out
+rapport/*.bbl
+rapport/*.blg
+rapport/*.fls
+rapport/*.fdb_latexmk
+rapport/*.xdv
+rapport/chapitres/*.aux
