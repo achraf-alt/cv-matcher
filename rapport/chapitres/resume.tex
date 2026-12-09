@@ -1,0 +1,20 @@
+\chapter*{Résumé}
+\addcontentsline{toc}{chapter}{Résumé}
+
+Les recruteurs reçoivent beaucoup de CV pour une même offre, et les outils de tri par mots-clés passent à
+côté des synonymes et des reformulations. Nous avons réalisé un prototype qui compare un CV
+à une offre d'emploi, donne un score sur 100, liste les compétences présentes, proches et manquantes, puis
+rédige un retour pour le candidat et une synthèse pour le recruteur.
+
+Un grand modèle de langage, appelé par l'API OpenRouter, transforme le CV et l'offre en données
+structurées. Le score est ensuite calculé en Python, sans LLM, à partir de quatre critères (compétences,
+profil, expérience, langues). Les compétences sont rapprochées par un dictionnaire de synonymes et par les
+embeddings multilingues e5. Un vérificateur relit les textes générés pour signaler
+certaines hallucinations. Si le modèle ne répond pas, une analyse simplifiée prend le relais.
+
+Sur notre jeu de données, le matching place 13 CV sur 13 dans leur bon domaine, contre 12 sur 13 pour une
+référence TF-IDF. Les 35 règles du banc d'évaluation et les 67 tests unitaires passent, et le test de
+résistance traite 10 cas difficiles sur 10 sans plantage. Sur un vrai CV, l'ordre des scores obtenus sur
+trois offres de test réalistes correspond à l'ordre attendu.
+
+\textbf{Mots-clés :} IA générative, LLM, embeddings, matching sémantique, analyse de CV.

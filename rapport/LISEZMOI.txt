@@ -1,0 +1,13 @@
+Modèle LaTeX du rapport — Analyseur intelligent de CV et d'offres d'emploi
+
+Compilation : XeLaTeX (obligatoire, à cause des polices et de polyglossia).
+  - Overleaf : Menu > Compiler > XeLaTeX
+  - En local : latexmk -xelatex main.tex
+Fichiers :
+  main.tex           préambule (polices, couleurs, titres, en-têtes) et ordre des chapitres
+  pagedegarde.tex    page de garde (bande verte, logos EMSI et Honoris)
+  chapitres/         un fichier par chapitre (à rédiger)
+  figures/           logos et images
+  fonts/             Carlito (licence SIL OFL) et Caladea (licence Apache 2.0), équivalents libres de Calibri et Cambria
+  references.bib     bibliographie (sources réelles uniquement)
+La commande \todo{...} affiche en rouge ce qu'il reste à compléter.

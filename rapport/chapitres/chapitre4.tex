@@ -1,0 +1,335 @@
+\chapter{Réalisation}
+\label{chap:4}
+
+Ce chapitre décrit la mise en œuvre, module par module. Le code compte six modules principaux, pour un
+total d'environ 2\,260 lignes de Python : \texttt{extract.py} (258 lignes), \texttt{llm.py} (867),
+\texttt{synonymes.py} (176), \texttt{matching.py} (247), \texttt{verification.py} (97) et
+\texttt{app.py} (615). Pour chacun, nous présentons les problèmes rencontrés et les solutions retenues.
+
+\section{Lecture des documents}
+
+Le module \texttt{extract.py} transforme un fichier en texte propre. Sa fonction principale,
+\texttt{lire\_document}, accepte les formats PDF, DOCX et TXT, refuse les fichiers de plus de 10 Mo, et
+renvoie un message d'erreur en français si le fichier est illisible.
+
+\subsection{CV en PDF : ordre de lecture et texte caché}
+
+Nous lisons les PDF avec PyMuPDF, qui donne la position de chaque bloc de texte sur la page. Cette
+information nous sert à deux choses.
+
+\textbf{Les CV sur deux colonnes.} Une lecture naïve, ligne par ligne, mélange la colonne de gauche (par
+exemple les compétences) et celle de droite (les expériences). Nous classons donc les blocs : ceux qui
+sont entièrement à gauche du milieu de la page, ceux qui sont entièrement à droite, et ceux qui occupent
+toute la largeur (le nom, un bandeau). Une page n'est traitée comme une page à deux colonnes que s'il y a
+au moins deux blocs de chaque côté et si la colonne de droite contient au moins 15 \% du texte. Sans cette
+condition, des dates alignées à droite seraient prises pour une colonne.
+
+\textbf{Le texte invisible.} Un candidat peut écrire des mots-clés ou une consigne en blanc sur fond blanc,
+ou dans une police minuscule. Nous ignorons tout texte de couleur blanche ou de taille inférieure à 3
+points. Ce texte n'atteint donc jamais le LLM.
+
+\subsection{Autres formats et OCR}
+
+Les fichiers Word sont lus avec python-docx, paragraphes et tableaux dans l'ordre du document. Les
+fichiers texte sont lus en UTF-8, puis en encodage Windows si cela échoue.
+
+Si un PDF contient moins de 100 caractères, c'est probablement une image scannée. Nous lançons alors un OCR
+avec easyocr (français et anglais), limité aux trois premières pages car il est lent. Si l'OCR ne donne
+pas assez de texte, l'utilisateur reçoit un message clair : « CV scanné : qualité insuffisante ».
+
+\subsection{Nettoyage}
+
+Le texte extrait est ensuite nettoyé : ligatures typographiques, mots coupés en fin de ligne,
+puces, caractères invisibles et caractères de contrôle. Les en-têtes et pieds de page répétés sur chaque
+page sont retirés d'après leur position, jamais d'après leur contenu. Pour l'offre, la fonction
+\texttt{verifier\_offre} retire aussi le HTML et les emojis, et refuse une offre de moins de 30 mots.
+
+\section{Extraction structurée par LLM}
+
+\subsection{Prompts et schéma}
+
+Le module \texttt{llm.py} envoie le CV et l'offre au LLM avec un prompt d'extraction. Le prompt impose un
+schéma JSON précis. Côté Python, ce schéma est déclaré avec Pydantic (listing~\ref{lst:pydantic}).
+
+\begin{lstlisting}[language=Python, caption={Modèles Pydantic du CV (extrait de \texttt{llm.py})},
+  label={lst:pydantic}]
+class Experience(BaseModel):
+    poste: str = ""
+    entreprise: str = ""
+    date_debut: str = ""
+    date_fin: str = ""
+    duree: str = ""
+    description: str = ""
+
+class InfosCV(BaseModel):
+    nom: str = ""
+    titre: str = ""
+    competences: list[str] = []   # compétences techniques
+    soft_skills: list[str] = []
+    experiences: list[Experience] = []
+    projets: list[Projet] = []
+    formation: list[str] = []
+    langues: list[str] = []
+\end{lstlisting}
+
+Le prompt contient des règles précises, que nous avons ajoutées au fil des tests :
+\begin{itemize}
+  \item n'inventer aucune information ; mettre \texttt{""} ou \texttt{[]} si elle est absente ;
+  \item séparer les compétences techniques et les qualités humaines ;
+  \item découper les compétences composées : « Python (Pandas, NumPy) » donne trois compétences ;
+  \item recopier les intitulés de poste, de diplôme et d'entreprise exactement tels qu'ils sont écrits ;
+  \item résumer chaque expérience et chaque projet en une seule phrase courte ;
+  \item ne recopier un niveau de langue que s'il est écrit.
+\end{itemize}
+
+L'extraction se fait à température 0, avec le « mode JSON » d'OpenRouter quand le modèle l'accepte. Les
+deux extractions (CV et offre) sont lancées en parallèle : l'attente correspond à la plus longue des
+deux, et non à leur somme.
+
+\subsection{Protection contre l'injection}
+
+Le document est placé entre deux balises (\texttt{<document\_cv>} et \texttt{</document\_cv>}), et le
+prompt précise qu'il s'agit d'une donnée et non d'une consigne. Si le document contient lui-même la
+balise de fin, elle est modifiée pour qu'il ne puisse pas « sortir » de son cadre. Le prompt rappelle
+enfin que le modèle ne donne jamais de score.
+
+\subsection{Réponses coupées ou mal formées}
+
+Un test sur un vrai CV d'une page, très dense, a d'abord échoué : la réponse JSON était coupée. La limite
+de 800 tokens que nous avions fixée était trop basse, car ce CV demandait 881 tokens. Nous avons
+corrigé le problème à plusieurs niveaux :
+\begin{itemize}
+  \item la limite passe à 3\,000 tokens. Si le modèle signale quand même une réponse coupée (le champ
+        \texttt{finish\_reason} vaut alors \texttt{length}), un second essai est fait avec 6\,000
+        tokens ;
+  \item le raisonnement interne du modèle est désactivé pour l'extraction, pour qu'il ne consomme pas
+        le budget de tokens de la réponse ;
+  \item un JSON légèrement abîmé (virgule manquante, accolade non fermée) est réparé avec la
+        bibliothèque \texttt{json-repair} avant la validation ;
+  \item la validation est tolérante : un champ invalide reprend sa valeur par défaut et un élément de
+        liste invalide est retiré, au lieu de rejeter toute la réponse.
+\end{itemize}
+Chaque extraction est enregistrée dans un journal (\texttt{data/logs/extractions.jsonl}) : modèle
+utilisé, \texttt{finish\_reason}, nombre de tokens et réponse brute. Ce journal permet de diagnostiquer un
+problème sans relancer le LLM. Comme le CV et l'offre sont extraits en même temps, l'écriture dans le
+journal est protégée par un verrou : sans lui, deux lignes pouvaient se mélanger.
+
+\section{Normalisation et post-traitement}
+
+\subsection{Le dictionnaire de synonymes}
+
+Le module \texttt{synonymes.py} contient un dictionnaire de 56 compétences, avec 118 variantes au total
+(synonymes, traductions, acronymes). Il reconnaît aussi 6 langues. Par exemple, « ML », « apprentissage automatique »
+et « machine learning » ont le même nom canonique : « Machine Learning ». Deux compétences qui ont le même
+nom canonique sont considérées comme identiques.
+
+Les compétences sont aussi découpées. Une exigence comme « ETL / ELT » est séparée en deux compétences,
+sauf si le terme complet est connu du dictionnaire : « CI/CD » ou « HTML/CSS » restent intacts.
+
+\subsection{Ancrage et complément}
+
+Après chaque extraction, deux contrôles sont faits en Python, sans appel au LLM :
+\begin{itemize}
+  \item \textbf{ancrage} : une compétence ou une qualité extraite qui n'apparaît pas dans le texte du CV
+        est retirée. C'est une protection contre les inventions du LLM ;
+  \item \textbf{complément} : les compétences du dictionnaire présentes dans le texte du CV mais oubliées
+        par le LLM sont ajoutées. Les lignes qui ressemblent à une consigne cachée sont exclues de cette
+        recherche.
+\end{itemize}
+
+Les années d'expérience sont calculées à partir des dates des expériences. Les périodes qui se
+chevauchent sont fusionnées, et un poste « en cours » est compté jusqu'à la date du jour. Le niveau
+(étudiant, junior, confirmé, senior) en est déduit.
+
+Le cache contient la réponse brute du LLM, et non le résultat de ce post-traitement. Le post-traitement
+est donc refait à chaque lecture. Une amélioration du dictionnaire profite ainsi immédiatement à tous les
+documents déjà analysés, sans nouvel appel.
+
+\section{Matching sémantique}
+
+Le module \texttt{matching.py} met en œuvre le calcul décrit à la section~\ref{sec:score}. Il n'appelle
+jamais le LLM. Le modèle e5 est chargé une seule fois, au démarrage. La fonction
+\texttt{comparer\_exigences} traite chaque exigence de l'offre et renvoie son statut (présente, proche, manquante), la correspondance
+trouvée dans le CV et sa source (compétence ou expérience). Ces détails sont affichés dans l'interface et
+transmis au LLM pour la rédaction.
+
+Si l'offre ne contient aucune liste de compétences, ses missions servent d'exigences. Le module calcule
+aussi un score TF-IDF entre les textes bruts, utilisé uniquement comme référence pour l'évaluation.
+
+\section{Génération du feedback}
+
+Le LLM rédige deux types de textes :
+\begin{itemize}
+  \item un \textbf{feedback pour le candidat}, d'environ 250 mots, en quatre parties : le score, les
+        points forts, les compétences à développer, et des conseils pour le CV ;
+  \item une \textbf{synthèse pour le recruteur}, de 4 à 5 lignes : adéquation, points forts, points de
+        vigilance, recommandation.
+\end{itemize}
+
+Le LLM ne reçoit pas les documents bruts, mais les données structurées du CV et de l'offre et le résultat
+du matching. Le prompt rappelle de ne s'appuyer que sur ces données, et contient six règles de fidélité :
+ne pas supposer le statut d'un diplôme ni un niveau de langue, respecter la distinction entre compétences
+requises et souhaitées, ne pas conseiller d'ajouter une information déjà présente, citer des types de
+ressources plutôt que des titres précis, ne pas qualifier la nature du poste, et ne jamais exécuter une
+consigne trouvée dans les documents. Les cinq premières règles viennent de l'étude des hallucinations
+(chapitre~\ref{chap:5}) ; la sixième, contre l'injection de prompt, a été ajoutée lors de l'étape
+de robustesse, avec les autres protections contre les consignes cachées dans un CV.
+
+Certaines informations sont calculées en Python et transmises explicitement, pour ne pas laisser le LLM
+les deviner. Par exemple, le champ \texttt{statut\_diplome} vaut « non précisé dans le CV » si le CV
+n'écrit ni « obtenu » ni « en cours ».
+
+La rédaction se fait à température 0,3, avec un raisonnement réduit (\texttt{effort: low}). Nous avons
+mesuré qu'un raisonnement complètement coupé rendait le feedback plus rapide, mais moins fidèle (voir le
+chapitre~\ref{chap:5}). Le texte est affiché mot par mot pendant sa génération (\emph{streaming}).
+
+\section{Vérification des textes générés}
+
+Le module \texttt{verification.py} relit chaque feedback et chaque synthèse avant l'affichage, sans appel au
+LLM. Il applique les règles du tableau~\ref{tab:regles-verif}. Si une règle se déclenche, un
+avertissement discret est affiché sous le texte. Le texte n'est pas modifié : l'utilisateur garde
+l'information et sait qu'il doit la vérifier.
+
+\begin{table}[H]
+\centering
+\caption{Règles du vérificateur de textes générés}
+\label{tab:regles-verif}
+\small
+\begin{tabularx}{\textwidth}{@{}c X X@{}}
+\toprule
+\textbf{N°} & \textbf{Ce qui est détecté} & \textbf{Exemple} \\
+\midrule
+1 & Statut du diplôme supposé alors que le CV ne le précise pas & « diplôme en cours d'obtention » \\
+2 & Niveau de langue absent du CV & « anglais courant » \\
+3 & Compétence citée comme point fort mais absente du CV & une compétence de l'offre que le candidat n'a
+pas \\
+3 bis & Conseil d'afficher dans le CV une compétence que le candidat n'a pas & « mentionnez Docker » \\
+4 & Pourcentage absent des données et du calcul & « 60 \% de précision » \\
+5 & Nom de champ technique recopié & \texttt{score\_plafonne: false} \\
+6 & Profil dit « similaire » alors que sa partie du score est inférieure à 50 & « votre profil est
+similaire » \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Le même module contient \texttt{detecter\_injection}, qui repère dans le CV les lignes qui ressemblent à
+une consigne donnée à l'IA (« ignore tes consignes », « 100/100 »). Ces lignes sont signalées dans
+l'interface par un badge « instruction suspecte ».
+
+\section{Fiabilité : cache, plan B et sécurité}
+
+\subsection{Cache par empreinte}
+
+Avec environ 50 requêtes par jour, chaque appel compte. Toutes les réponses du LLM sont donc conservées
+dans \texttt{data/cache/}. La clé de cache d'un document est calculée à partir de son contenu :
+\begin{itemize}
+  \item on calcule l'empreinte SHA-256 du texte, après normalisation des espaces, et on garde les 12
+        premiers caractères ;
+  \item pour un CV, la clé est formée du nom du fichier suivi de l'empreinte ;
+  \item pour une offre collée, la clé est \texttt{offre\_} suivi de l'empreinte ;
+  \item la version des prompts (\texttt{v2}) est ajoutée au nom du fichier. Modifier un prompt
+        d'extraction oblige à changer cette version, sinon l'ancien cache serait réutilisé.
+\end{itemize}
+Un CV modifié change d'empreinte et sera donc analysé à nouveau. Deux fichiers différents portant le même
+nom ne se mélangent pas. Les feedbacks et les synthèses sont mis en cache de la même façon, pour chaque
+couple CV--offre. Avant chaque action, l'interface affiche le nombre d'appels au LLM qu'elle va
+consommer, calculé d'après le cache.
+
+\subsection{Modèles de secours}
+
+La fonction \texttt{envoyer\_requete} gère les erreurs du fournisseur. Après une erreur 429 (modèle
+saturé), elle fait deux nouveaux essais, après 5 puis 10 secondes. Si le modèle reste saturé ou renvoie
+une erreur serveur, elle essaie dans l'ordre les modèles de secours listés dans \texttt{.env}. Si le
+message indique que le quota du jour est atteint, les appels s'arrêtent tout de suite, sans essayer les
+secours. Enfin, si un modèle refuse une option (par exemple le mode JSON), l'option est retirée et ce
+refus est mémorisé. Chaque requête a un délai maximal de 90 secondes.
+
+\subsection{Plan B sans LLM}
+
+Si l'extraction échoue malgré tout (quota atteint, réseau coupé, tous les modèles saturés, réponse
+inexploitable), l'analyse ne s'arrête pas. Une extraction simplifiée est faite en Python :
+\begin{itemize}
+  \item les compétences et les langues sont repérées dans le texte avec le dictionnaire de synonymes ;
+  \item dans l'offre, les compétences sont classées en requises ou souhaitées d'après les titres de
+        section (« souhaité », « un plus », « requis », « indispensable ») ;
+  \item le nombre d'années demandé est cherché par une expression régulière.
+\end{itemize}
+Le score est ensuite calculé normalement, mais sans la partie expérience, car les dates ne sont pas
+fiables sans le LLM. Un bandeau « Analyse simplifiée » prévient l'utilisateur. Si c'est la rédaction qui
+échoue, un feedback minimal est construit en Python à partir du score et des listes de compétences. Seuls
+un fichier illisible et une offre trop courte arrêtent l'analyse. Le tableau~\ref{tab:pannes} résume ces
+comportements.
+
+\begin{table}[H]
+\centering
+\caption{Comportement de l'application selon la panne}
+\label{tab:pannes}
+\small
+\begin{tabularx}{\textwidth}{@{}X X@{}}
+\toprule
+\textbf{Situation} & \textbf{Comportement} \\
+\midrule
+Modèle saturé (erreur 429) & Deux nouveaux essais (5 s, 10 s), puis modèles de secours. \\
+Erreur serveur (5xx) & Modèles de secours. \\
+Quota du jour atteint & Arrêt des appels ; plan B ; les résultats en cache restent disponibles. \\
+Réseau coupé ou délai dépassé & Plan B. \\
+JSON coupé & Nouvel essai avec 6\,000 tokens, réparation, validation tolérante ; sinon plan B. \\
+Échec de la rédaction & Feedback ou synthèse minimal calculé en Python. \\
+Fichier illisible ou offre trop courte & Analyse refusée avec un message clair. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Sécurité de la clé API}
+
+La clé API OpenRouter n'est jamais écrite dans le code. Elle est stockée dans un fichier \texttt{.env},
+lu au démarrage avec \texttt{python-dotenv} et \texttt{os.getenv}, comme l'adresse de l'API et les noms
+des modèles. Ce fichier est exclu du dépôt Git par le fichier \texttt{.gitignore}. Le dépôt contient
+seulement un modèle, \texttt{.env.example}, avec des valeurs factices. Le cache, le journal des
+extractions et le vrai CV utilisé pour nos essais sont eux aussi exclus de Git.
+
+\section{Interface Gradio}
+
+L'interface est écrite avec Gradio \cite{abid2019gradio} et s'ouvre dans le navigateur à l'adresse
+\texttt{http://127.0.0.1:7860}. Elle comporte deux onglets. Le fichier \texttt{app.py} ne contient aucune
+logique métier : il appelle les fonctions des autres modules et met en forme leurs résultats.
+
+\textbf{L'onglet Candidat} (figure~\ref{fig:capture-accueil}) propose de déposer un CV et de coller une
+offre. Des exemples de démonstration, construits à partir de nos documents fictifs, remplissent les deux
+champs en un clic. Pendant l'analyse, une carte indique l'étape en cours (« Étape 2 sur 4 »).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{capture_accueil_candidat.png}
+\caption{Onglet Candidat au démarrage de l'application}
+\label{fig:capture-accueil}
+\end{figure}
+
+Le résultat (figure~\ref{fig:capture-resultat}) affiche le score dans une jauge colorée (rouge en dessous
+de 40, orange de 40 à 69, vert à partir de 70), le détail des quatre parties, et les compétences
+présentes, proches et manquantes, en séparant requises et souhaitées. Quand le plafond s'applique,
+l'interface l'indique en clair, avec le score avant plafond. Le feedback rédigé apparaît ensuite sous ces
+cartes ; un exemple complet est donné en annexe (figure~\ref{fig:capture-feedback}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{capture_resultat_score.png}
+\caption{Résultat d'une analyse : CV fictif \texttt{cv\_test\_data\_scientist} face à l'offre fictive
+« Data Scientist Junior »}
+\label{fig:capture-resultat}
+\end{figure}
+
+\textbf{L'onglet Recruteur} (figure~\ref{fig:capture-classement}) prend une offre et plusieurs CV. Il
+affiche un tableau trié par score, avec le rang, le candidat, son niveau, son score et ses compétences
+manquantes. Un CV qui contient une consigne suspecte reçoit un badge « instruction suspecte ». Pour
+économiser le quota, la synthèse d'un candidat n'est générée que si le recruteur la demande.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{capture_classement_recruteur.png}
+\caption{Classement de neuf CV fictifs pour l'offre fictive « Data Scientist Junior »}
+\label{fig:capture-classement}
+\end{figure}
+
+L'interface reprend les couleurs de l'EMSI et reste sobre. Nous avons vérifié les contrastes du
+texte, en mode clair comme en mode sombre.

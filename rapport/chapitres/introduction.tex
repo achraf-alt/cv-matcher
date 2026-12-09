@@ -1,0 +1,32 @@
+\chapter*{Introduction générale}
+\addcontentsline{toc}{chapter}{Introduction générale}
+\markboth{Introduction générale}{}
+
+Pour un recruteur, la première étape d'un recrutement consiste à lire les CV reçus et à garder ceux qui
+correspondent à l'offre. Ce travail est long et répétitif. Beaucoup d'entreprises l'automatisent avec des
+logiciels de suivi des candidatures, qui filtrent souvent les CV sur des mots-clés. Pour un candidat, la
+difficulté est inverse : il ne sait pas pourquoi son CV a été écarté, ni ce qu'il devrait améliorer.
+
+Les grands modèles de langage (LLM) savent lire un texte libre, en extraire des informations et rédiger
+une réponse claire. Ils semblent donc adaptés à ce problème. Ils ont pourtant des défauts connus : ils
+peuvent inventer des faits, ils ne donnent pas toujours la même réponse et ils peuvent suivre des
+instructions cachées dans le document qu'on leur donne. Utiliser un LLM pour juger un candidat demande
+donc des précautions.
+
+Dans le cadre du module « IA générative textuelle », nous avons réalisé un prototype d'analyseur de CV et
+d'offres d'emploi. L'application compare un CV à une offre, calcule un score sur 100, liste les
+compétences présentes, proches et manquantes, puis rédige un retour pour le candidat. Pour un recruteur,
+elle classe plusieurs CV face à une même offre et rédige une courte synthèse pour chaque candidat.
+
+La question qui a guidé notre travail est la suivante : \emph{comment profiter des capacités d'un LLM pour
+lire et expliquer, tout en gardant un score fiable, explicable et qui ne dépend pas des erreurs du
+modèle ?} Notre réponse tient en un principe : le LLM lit et rédige, mais il ne calcule jamais le score.
+Le score est calculé en Python, à partir de données que nous pouvons vérifier.
+
+Le rapport est organisé en six chapitres. Le chapitre~\ref{chap:1} présente le contexte du recrutement, la
+problématique et le cahier des charges. Le chapitre~\ref{chap:2} rappelle les notions utiles : TF-IDF,
+embeddings, LLM, sorties structurées, hallucinations et injection de prompt. Le chapitre~\ref{chap:3}
+décrit la conception de la solution et le calcul du score. Le chapitre~\ref{chap:4} détaille la
+réalisation, module par module. Le chapitre~\ref{chap:5} présente l'évaluation : calibrage, comparaison
+avec TF-IDF, hallucinations, test de résistance, tests automatisés et essai sur un vrai CV. Le
+chapitre~\ref{chap:6} discute les limites et les pistes d'amélioration, avant la conclusion générale.

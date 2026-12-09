@@ -19,3 +19,6 @@ rapport/*.fls
 rapport/*.fdb_latexmk
 rapport/*.xdv
 rapport/chapitres/*.aux
+
+# Archive Overleaf du rapport (régénérable)
+rapport_overleaf.zip

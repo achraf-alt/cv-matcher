@@ -1,0 +1,32 @@
+\chapter*{Conclusion générale}
+\addcontentsline{toc}{chapter}{Conclusion générale}
+\markboth{Conclusion générale}{}
+
+Dans ce projet, nous avons réalisé un prototype d'analyseur de CV et d'offres d'emploi. L'application lit
+un CV en PDF, DOCX ou TXT, le compare à une offre, calcule un score sur 100, liste les compétences
+présentes, proches et manquantes, et rédige un retour pour le candidat. Pour un recruteur, elle classe
+plusieurs CV et rédige une synthèse par candidat.
+
+Notre principal choix de conception a été de séparer les rôles. Le LLM lit les documents et rédige les
+textes, mais il ne calcule jamais le score. Le score est calculé en Python, à partir de quatre parties
+(compétences, profil, expérience, langues) et d'un plafond selon la couverture des compétences requises.
+Il est donc stable, explicable et ne peut pas être modifié par une consigne cachée dans un CV.
+
+Les résultats obtenus sur nos données sont encourageants. Le matching place 13 CV sur 13 dans leur bon
+domaine, contre 12 sur 13 pour TF-IDF. Les 35 règles du banc d'évaluation et les 67 tests unitaires
+passent. Le test de résistance traite 10 cas difficiles sur 10 sans plantage, et l'application continue
+de fonctionner, en mode simplifié, quand le LLM ne répond pas. Sur le CV réel d'un membre du binôme,
+l'ordre des scores sur trois offres de test réalistes est celui attendu : 86,9 pour le stage de Data Engineer, 47,5 pour
+le stage en IA générative et 10,0 pour le poste en comptabilité.
+
+Le projet nous a aussi appris plusieurs choses sur l'utilisation des LLM. D'abord, une consigne ne suffit
+pas à empêcher les hallucinations : il faut agir sur les données transmises au modèle et vérifier ses
+réponses après coup. Ensuite, des scores bruts d'embeddings ne se lisent pas directement : il faut les
+calibrer sur des exemples connus, et garder des données de test séparées. Enfin, un test sur un vrai
+document révèle des erreurs que des données fictives ne montrent pas : c'est ainsi que nous avons trouvé
+la réponse coupée sur un CV dense et le problème des exigences « ETL / ELT ».
+
+Le prototype a des limites claires : des données d'évaluation petites et surtout fictives, un dictionnaire
+limité à quelques métiers, des hallucinations encore possibles et un quota gratuit faible. La suite
+logique serait de l'évaluer sur un ensemble de vrais CV annotés par des recruteurs, puis d'améliorer la
+compréhension des exigences composées et la vérification des textes générés.

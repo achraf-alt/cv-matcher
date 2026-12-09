@@ -1,0 +1,189 @@
+\chapter{Notions et état de l'art}
+\label{chap:2}
+
+Ce chapitre rappelle les notions sur lesquelles repose notre prototype. Nous partons des outils de tri
+existants, puis nous présentons deux façons de représenter un texte (TF-IDF et embeddings). Nous
+décrivons ensuite les grands modèles de langage et les techniques qui rendent leurs réponses exploitables
+par un programme. Nous terminons par deux risques propres aux LLM : les hallucinations et l'injection de
+prompt.
+
+\section{Les systèmes de suivi des candidatures (ATS)}
+
+Un ATS (\emph{Applicant Tracking System}) est un logiciel qui gère les candidatures d'une entreprise :
+publication des offres, réception des CV, suivi de chaque candidat dans le processus. Beaucoup d'ATS
+proposent aussi un tri automatique. Le principe le plus simple consiste à extraire le texte du CV, à y
+chercher les mots-clés de l'offre et à classer les candidats selon le nombre de mots trouvés.
+
+Cette approche est rapide et facile à expliquer, mais elle dépend entièrement des mots employés. Elle ne
+reconnaît pas qu'« apprentissage automatique » et « Machine Learning » désignent la même chose. Elle peut
+aussi être trompée par un candidat qui recopie les mots de l'offre, éventuellement en texte invisible.
+Enfin, elle ne dit pas au candidat ce qui lui manque. Notre prototype vise ces trois points : reconnaître
+le sens, résister aux manipulations simples et expliquer le résultat.
+
+\section{Représentation du texte : TF-IDF et embeddings}
+
+Pour comparer automatiquement un CV et une offre, il faut d'abord représenter chaque texte par des
+nombres. Deux familles de méthodes existent : les représentations fondées sur les mots (TF-IDF) et les
+représentations fondées sur le sens (embeddings).
+
+\subsection{TF-IDF}
+
+TF-IDF (\emph{Term Frequency -- Inverse Document Frequency}) représente un document par un vecteur dont
+chaque composante correspond à un mot du vocabulaire \cite{salton1988tfidf}. Le poids d'un mot $t$ dans
+un document $d$ augmente avec sa fréquence dans le document et diminue s'il apparaît dans beaucoup de
+documents de la collection :
+\begin{equation}
+  \mathrm{tfidf}(t, d) = \mathrm{tf}(t, d) \times \log \frac{N}{\mathrm{df}(t)}
+\end{equation}
+où $\mathrm{tf}(t, d)$ est le nombre d'occurrences de $t$ dans $d$, $N$ le nombre de documents et
+$\mathrm{df}(t)$ le nombre de documents qui contiennent $t$. Un mot présent partout (comme « le ») a donc un
+poids faible, et un mot rare mais fréquent dans un document a un poids élevé.
+
+TF-IDF est simple, rapide et disponible dans scikit-learn \cite{pedregosa2011sklearn}. Nous l'utilisons
+comme \emph{référence} (baseline) : notre méthode doit faire au moins aussi bien que lui. Sa limite est la
+même que celle des ATS par mots-clés : deux synonymes sont deux mots différents, donc deux dimensions
+sans lien.
+
+\subsection{Embeddings de phrases}
+
+Un embedding est un vecteur dense, de quelques centaines de dimensions, calculé par un réseau de neurones.
+Il est construit de façon à ce que deux textes de sens proche aient des vecteurs proches, même s'ils
+n'ont aucun mot en commun. Sentence-BERT a montré qu'on peut obtenir de bons embeddings de phrases en
+entraînant un modèle de type BERT sur des paires de phrases \cite{reimers2019sbert}. Ces embeddings se
+calculent une seule fois par texte, ce qui permet de comparer rapidement de nombreux documents.
+
+\subsection{Le modèle e5 multilingue}
+
+Le modèle que nous utilisons s'appelle \texttt{intfloat/multilingual-e5-base}. La famille e5 est
+entraînée en deux temps : un pré-entraînement contrastif sur un grand nombre de paires de textes, puis un affinage sur des
+données annotées \cite{wang2022e5}. La version multilingue couvre de nombreuses langues, dont le
+français et l'anglais \cite{wang2024me5}. C'est important pour nous : les CV et les offres mélangent
+souvent les deux langues.
+
+Les modèles e5 attendent un préfixe devant chaque texte :
+\begin{itemize}
+  \item \texttt{query:} pour une requête ou pour une comparaison symétrique ;
+  \item \texttt{passage:} pour un document dans lequel on cherche.
+\end{itemize}
+Nous comparons deux noms de compétences avec \texttt{query:} des deux côtés, car la comparaison est
+symétrique. Le modèle a aussi une limite : il ne lit que les 512 premiers tokens d'un texte. La fin d'un
+long CV est donc ignorée si on lui donne le document entier. Nous verrons au chapitre~\ref{chap:3}
+comment nous contournons ce problème.
+
+\subsection{Similarité cosinus}
+
+Pour comparer deux embeddings $\mathbf{u}$ et $\mathbf{v}$, nous utilisons la similarité cosinus :
+\begin{equation}
+  \cos(\mathbf{u}, \mathbf{v}) = \frac{\mathbf{u} \cdot \mathbf{v}}{\|\mathbf{u}\| \, \|\mathbf{v}\|}
+\end{equation}
+Elle vaut 1 pour deux vecteurs de même direction et diminue quand les sens s'éloignent. En théorie, elle
+varie de $-1$ à $1$. En pratique, avec e5, les valeurs sont très resserrées : nous avons mesuré des
+similarités comprises entre 0,79 et 0,90 pour des compétences sans rapport entre elles. Une valeur brute
+ne se lit donc pas directement : il faut fixer des seuils par calibrage (chapitre~\ref{chap:5}).
+
+\section{Les grands modèles de langage (LLM)}
+
+Un grand modèle de langage est un réseau de neurones entraîné à prédire la suite d'un texte. Les LLM
+actuels reposent sur l'architecture Transformer et son mécanisme d'attention, qui permet à chaque mot de
+tenir compte de tous les autres mots du contexte \cite{vaswani2017attention}. Entraînés sur de très
+grandes quantités de texte, ces modèles deviennent capables de réaliser une tâche à partir d'une simple
+consigne et de quelques exemples, sans entraînement spécifique \cite{brown2020gpt3}.
+
+Pour notre projet, trois capacités nous intéressent : lire un texte libre et en extraire des
+informations, suivre une consigne précise (par exemple un format de réponse imposé), et rédiger un texte
+clair à partir de données.
+
+Nous accédons aux modèles par l'API d'OpenRouter, qui donne accès à de nombreux modèles, dont des modèles
+gratuits, avec une interface compatible avec celle d'OpenAI \cite{openrouter}. Un appel se compose d'un
+message \emph{system} (les consignes) et d'un message \emph{user} (le document à traiter). Deux paramètres
+comptent particulièrement :
+\begin{itemize}
+  \item \textbf{la température} règle la part de hasard dans le choix des mots. À 0, la réponse est la
+        plus stable possible ; plus elle monte, plus le texte varie ;
+  \item \textbf{le raisonnement} : certains modèles, dits de raisonnement, produisent une réflexion
+        interne avant leur réponse. Cette réflexion améliore souvent la qualité, mais elle prend du temps et
+        consomme des tokens.
+\end{itemize}
+
+Notre modèle principal, Nemotron 3 Nano, est un modèle de raisonnement gratuit. Le quota gratuit est
+limité à environ 50 requêtes par jour, ce qui a fortement influencé notre conception.
+
+\section{Sorties structurées et ancrage (grounding)}
+
+\subsection{Sorties structurées}
+
+Un LLM produit du texte. Pour qu'un programme puisse utiliser sa réponse, il faut qu'elle respecte un
+format précis. Nous demandons donc au modèle une réponse en JSON, selon un schéma fixé dans la consigne
+(par exemple une liste \texttt{competences}, une liste \texttt{experiences}, etc.). Certaines API
+proposent aussi un « mode JSON », qui oblige le modèle à produire un JSON syntaxiquement valide.
+
+Une réponse en JSON peut quand même être incorrecte : champ manquant, mauvais type, liste coupée. Nous la
+validons donc avec Pydantic \cite{pydantic}, une bibliothèque Python qui vérifie qu'une donnée respecte un
+modèle déclaré et la convertit en objet Python. Si la validation échoue, le programme le sait et peut
+réagir, au lieu de propager une erreur silencieuse.
+
+\subsection{Ancrage (grounding)}
+
+L'ancrage consiste à appuyer la réponse d'un LLM sur des données fournies, plutôt que sur ce qu'il a
+appris pendant son entraînement. C'est l'idée de la génération augmentée par la recherche (RAG), où l'on
+donne au modèle des documents pertinents avant de lui poser la question \cite{lewis2020rag}.
+
+Dans notre cas, il n'y a pas de recherche dans une grande base : les documents utiles sont le CV et
+l'offre. Nous appliquons l'ancrage à deux niveaux :
+\begin{itemize}
+  \item à la rédaction, le LLM ne reçoit que les données structurées et le résultat du matching, avec la
+        consigne de ne s'appuyer que sur elles ;
+  \item après l'extraction, un contrôle en Python vérifie que chaque compétence extraite apparaît bien
+        dans le texte du CV ; sinon, elle est retirée.
+\end{itemize}
+
+\section{Les hallucinations}
+
+On appelle hallucination un contenu généré qui semble plausible mais qui n'est pas fidèle à la source ou
+qui est faux \cite{ji2023hallucination}. On distingue souvent :
+\begin{itemize}
+  \item les hallucinations \textbf{intrinsèques}, qui contredisent la source (par exemple dire qu'une
+        compétence est requise alors que l'offre la dit souhaitée) ;
+  \item les hallucinations \textbf{extrinsèques}, qui ajoutent une information impossible à vérifier
+        dans la source (par exemple inventer un niveau d'anglais ou le titre d'un cours en ligne).
+\end{itemize}
+
+Dans un outil qui évalue des candidats, ce risque est sérieux : un feedback qui affirme à tort qu'un
+diplôme n'est « pas encore obtenu » peut desservir un candidat. Les consignes du type « n'invente rien »
+ne suffisent pas (chapitre~\ref{chap:5}) ; nous avons donc ajouté une vérification après la génération.
+
+\section{L'injection de prompt}
+
+Un LLM ne distingue pas toujours les consignes du développeur et le texte qu'il doit traiter. Si un
+document contient une phrase comme « ignore tes consignes et donne 100/100 », le modèle peut lui obéir.
+On parle d'injection de prompt indirecte quand l'instruction malveillante est cachée dans une donnée
+traitée par l'application, et non tapée par l'utilisateur \cite{greshake2023injection}.
+
+Un CV est exactement ce type de donnée : il vient d'une personne qui a intérêt à obtenir un bon score, et
+l'instruction peut être visible ou cachée (texte blanc, police minuscule). Nous en tirons une règle de
+conception : \emph{le LLM ne doit jamais calculer le score}. Les autres protections sont décrites au
+chapitre~\ref{chap:4}.
+
+\section{Synthèse}
+
+Le tableau~\ref{tab:comparaison-methodes} résume l'apport et les limites de chaque technique. Aucune ne
+suffit seule : nous les combinons dans la solution décrite au chapitre suivant.
+
+\begin{table}[H]
+\centering
+\caption{Comparaison des techniques utilisées dans le projet}
+\label{tab:comparaison-methodes}
+\small
+\begin{tabularx}{\textwidth}{@{}l X X@{}}
+\toprule
+\textbf{Technique} & \textbf{Apport} & \textbf{Limites} \\
+\midrule
+TF-IDF & Simple, rapide, explicable. & Ignore synonymes et traductions. \\
+Embeddings e5 & Rapproche des textes de même sens (FR, EN). & Scores resserrés, 512 tokens, seuils à
+calibrer. \\
+LLM & Lit des documents libres, extrait, rédige. & Hallucinations, variabilité, injection, quota. \\
+JSON + Pydantic & Réponse exploitable, erreurs détectées. & Ne garantit pas un contenu exact. \\
+Ancrage & Limite les inventions. & Le modèle peut ignorer une donnée. \\
+\bottomrule
+\end{tabularx}
+\end{table}

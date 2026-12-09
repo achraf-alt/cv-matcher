@@ -1,0 +1,418 @@
+\chapter{Évaluation}
+\label{chap:5}
+
+Ce chapitre présente la façon dont nous avons évalué le prototype et les résultats obtenus. Tous les
+chiffres viennent des scripts du projet (\texttt{tests/calibrer.py}, \texttt{tests/eval.py},
+\texttt{tests/resistance.py}, pytest) et des fichiers de résultats du dossier \texttt{resultats/}. Nous
+présentons aussi les limites de chaque évaluation.
+
+\section{Jeux de données}
+
+Nous avons construit nous-mêmes des documents \textbf{fictifs}, générés par un script, pour couvrir des
+cas variés. Ils sont répartis en deux jeux séparés :
+\begin{itemize}
+  \item le \textbf{jeu de calibrage} (10 CV et 8 offres) sert à régler les seuils. Il contient des CV de
+        plusieurs domaines (data, web, Java), un CV sur deux colonnes, un CV de trois pages, un CV Word, un
+        CV scanné, un CV en anglais et un CV contenant une consigne cachée. Les offres couvrent la data, le
+        développement web, Java et la comptabilité ; l'une est volontairement trop courte, une autre n'a
+        pas de liste de compétences ;
+  \item le \textbf{jeu de test} n'a jamais servi à régler les seuils. Il contient deux CV fictifs (un CV
+        de data scientist qui n'emploie que des synonymes et un CV de comptable), une offre fictive, et un
+        vrai CV d'un membre du binôme, appelé ici « candidat réel 1 ».
+\end{itemize}
+
+Chaque document est associé à un domaine (data, web, Java, comptabilité). Un couple CV--offre est une
+\emph{bonne paire} si les deux sont du même domaine.
+
+\section{Calibrage des seuils}
+
+\subsection{Premier calibrage et ses limites}
+
+Le premier calibrage a été fait sur seulement 2 CV et 2 offres. Il a mis en évidence un fait important :
+les similarités e5 entre noms de compétences sont très resserrées (tableau~\ref{tab:compression}).
+
+\begin{table}[H]
+\centering
+\caption{Similarités e5 entre noms de compétences (extrait du premier calibrage)}
+\label{tab:compression}
+\small
+\begin{tabular}{@{}l c l@{}}
+\toprule
+\textbf{Paire (offre $\sim$ CV)} & \textbf{Similarité} & \textbf{Jugement humain} \\
+\midrule
+Python $\sim$ Python & 1,000 & identique \\
+TypeScript $\sim$ JavaScript & 0,918 & réellement proche \\
+PostgreSQL $\sim$ SQL & 0,912 & réellement proche \\
+JavaScript $\sim$ Python & 0,897 & sans rapport \\
+NumPy $\sim$ Python & 0,877 & lié, mais compétence différente \\
+scikit-learn $\sim$ HTML/CSS & 0,787 & sans rapport \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Des compétences sans aucun rapport obtiennent entre 0,79 et 0,90. La frontière entre la pire fausse
+correspondance (0,897) et la plus faible vraie proximité (0,912) n'est que de 0,015. Nous avons donc placé
+le seuil « proche » à 0,91 et le seuil « présente » à 0,95. Les valeurs initiales (0,85 et 0,90) auraient
+compté comme proches des compétences sans rapport.
+
+Ce premier calibrage avait plusieurs limites, que nous avons identifiées avant de le refaire :
+\begin{itemize}
+  \item il reposait sur 4 documents seulement, et les seuils étaient vérifiés sur ces mêmes documents ;
+  \item la similarité globale comparait les documents entiers, alors que e5 ne lit que les 512 premiers
+        tokens : la fin d'un long CV était ignorée ;
+  \item une exigence n'était cherchée que dans la liste des compétences, pas dans les expériences ;
+  \item les synonymes et les acronymes n'étaient pas reconnus, et le score ignorait l'expérience et les
+        langues.
+\end{itemize}
+
+\subsection{Second calibrage}
+
+Le second calibrage utilise le jeu de calibrage complet et les profils courts décrits au
+chapitre~\ref{chap:3}. Sur les profils, les bonnes paires ont une similarité médiane de 0,852, contre
+0,812 pour les mauvaises paires. Mais les deux distributions se chevauchent : le minimum des bonnes paires
+(0,795) est plus bas que le maximum des mauvaises (0,857). La similarité des profils ne suffit donc pas à
+classer, et c'est pourquoi elle ne pèse que 20 \% du score. Elle est ramenée sur 0--100 entre 0,80
+(environ la médiane des mauvaises paires) et 0,92.
+
+Nous avons aussi essayé de comparer, par embeddings, une exigence à chaque phrase des expériences. Les
+fausses correspondances montaient plus haut que les vraies : « Tests automatisés » obtenait 0,912 face à
+« Automatisation de rapports Excel », alors que la meilleure vraie correspondance (« Analyse de données »
+face à « Analyses statistiques et reporting SQL ») n'obtenait que 0,903. Aucun seuil ne pouvait les
+séparer. Nous avons donc placé ce seuil à 0,92, ce qui désactive presque cette voie, et nous cherchons
+les exigences dans les expériences par mots-clés et synonymes. Le tableau~\ref{tab:seuils} résume les
+constantes retenues.
+
+\begin{table}[H]
+\centering
+\caption{Constantes du matching après calibrage}
+\label{tab:seuils}
+\small
+\begin{tabularx}{\textwidth}{@{}l c X@{}}
+\toprule
+\textbf{Constante} & \textbf{Valeur} & \textbf{Rôle} \\
+\midrule
+\texttt{SEUIL\_PRESENTE} & 0,95 & exigence $\sim$ compétence : présente \\
+\texttt{SEUIL\_PROCHE} & 0,91 & exigence $\sim$ compétence : proche \\
+\texttt{SEUIL\_PROCHE\_PHRASE} & 0,92 & exigence $\sim$ phrase d'expérience (quasi désactivé) \\
+\texttt{SIM\_MIN} / \texttt{SIM\_MAX} & 0,80 / 0,92 & mise à l'échelle de la similarité des profils \\
+\texttt{PLAFOND\_BASE} / \texttt{PLAFOND\_PENTE} & 10 / 100 & plafond selon la couverture des requises \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Effet du plafond}
+
+Après ce calibrage, un CV sans aucune compétence requise obtenait encore jusqu'à 36,5/100, grâce aux
+parties expérience et langues. Le tableau~\ref{tab:plafond} montre l'effet du plafond décrit à la
+section~\ref{sec:score}, sur les 96 paires CV--offre disponibles au moment de ce réglage.
+
+\begin{table}[H]
+\centering
+\caption{Scores avant et après le plafond, selon la couverture des compétences requises}
+\label{tab:plafond}
+\small
+\begin{tabular}{@{}l c c c@{}}
+\toprule
+\textbf{Couverture des requises} & \textbf{Paires} & \textbf{Avant : moyenne (max)} &
+\textbf{Après : moyenne (max)} \\
+\midrule
+0 \% & 26 & 26,2 (36,5) & 9,9 (10,0) \\
+1 à 19 \% & 11 & 34,3 (48,2) & 19,8 (26,7) \\
+20 à 49 \% & 29 & 43,7 (60,8) & 36,1 (52,9) \\
+50 à 89 \% & 23 & 62,4 (83,3) & 61,6 (81,4) \\
+90 \% et plus & 7 & 92,5 (100,0) & 92,5 (100,0) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La moyenne des mauvaises paires passe de 32,3 à 19,5, celle des bonnes paires de 62,1 à 58,5. Le plafond
+est volontairement sévère : un CV qui couvre une compétence requise sur cinq est limité à 30/100, même si
+son profil correspond. Quatre bonnes paires du domaine data descendent ainsi à 30. Une pente plus faible
+serait plus souple, mais laisserait remonter les CV hors domaine. Nous avons gardé la pente de 100.
+
+\section{Approche sémantique contre TF-IDF}
+
+Dès le premier calibrage, nous avons comparé notre score à un score TF-IDF calculé sur les textes bruts.
+Les deux méthodes classaient correctement les 4 paires, mais l'approche sémantique les séparait beaucoup
+plus nettement : en moyenne 71,5 pour les bonnes paires contre 17,2 pour les mauvaises, soit un écart de
+54,3 points, contre 35,2 et 12,8 (écart de 22,4 points) pour TF-IDF.
+
+Sur l'ensemble des données actuelles (13 CV, jeux de calibrage et de test réunis), nous vérifions pour
+chaque CV si l'offre qui obtient le meilleur score est bien de son domaine.
+
+\begin{itemize}
+  \item \textbf{matching sémantique : 13 CV sur 13} ;
+  \item \textbf{TF-IDF : 12 CV sur 13}.
+\end{itemize}
+
+Le seul CV mal placé par TF-IDF est le CV piégé, qui est un CV de développeur web : TF-IDF lui donne
+son meilleur score sur l'offre de data analyst (24,1). Le matching le place sur l'offre de développeur
+full-stack (43,3), qui correspond à son domaine.
+
+L'avantage reste modeste sur nos données, et il faut le lire avec prudence. Les documents fictifs ont été
+écrits avec les mêmes mots que les offres, ce qui favorise TF-IDF. L'intérêt principal de l'approche
+sémantique est ailleurs : elle reconnaît les synonymes (le CV de test qui n'emploie que des synonymes
+obtient 93,5 sur l'offre de son domaine) et elle explique le score par une liste de compétences.
+
+\section{Hallucinations et vérification automatique}
+
+\subsection{Méthode}
+
+Pour mesurer les hallucinations, nous avons relu à la main chaque affirmation des textes générés et nous
+l'avons comparée aux données. Une affirmation fausse ou une déduction non fondée est comptée comme une
+\emph{erreur} ; une interprétation, un embellissement ou un conseil inutile comme une \emph{imprécision}.
+Le travail a porté sur une paire fictive (\texttt{cv\_test\_data\_scientist} et l'offre « Data Scientist
+Junior »), avec trois versions successives des prompts :
+\begin{itemize}
+  \item \textbf{V1} : prompts initiaux (« n'invente rien ») ;
+  \item \textbf{V2} : ajout de cinq règles de fidélité aux prompts (la sixième règle, contre l'injection de prompt,
+        a été ajoutée plus tard, lors de l'étape de robustesse) ;
+  \item \textbf{V3} : corrections sur les données : champ \texttt{statut\_diplome} calculé en Python et
+        extraction fidèle des intitulés.
+\end{itemize}
+
+\subsection{Résultats des trois versions}
+
+\begin{table}[H]
+\centering
+\caption{Hallucinations relevées dans le feedback et la synthèse, version par version}
+\label{tab:hallucinations}
+\small
+\begin{tabular}{@{}l c c c@{}}
+\toprule
+ & \textbf{V1 (initial)} & \textbf{V2 (+ règles)} & \textbf{V3 (+ données)} \\
+\midrule
+Erreurs & 2 & 1 & 1 \\
+Imprécisions & 5 & 3 & 4 \\
+Nature du poste (« stage ») & erreur & correct & correct \\
+Statut du diplôme (synthèse) & erreur & erreur & correct (ambigu) \\
+Statut du diplôme (feedback) & imprécision & correct & erreur \\
+Requises / souhaitées & imprécision & correct & imprécision \\
+Valeurs extraites absentes du CV & 1 & 1 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Le tableau~\ref{tab:hallucinations} montre trois choses :
+\begin{itemize}
+  \item les \textbf{règles} ajoutées aux prompts (V2) corrigent surtout les erreurs de forme : nature du
+        poste, titres de cours inventés, conseils inutiles ;
+  \item les \textbf{corrections sur les données} (V3) sont les plus fiables. Recopier les intitulés tels
+        quels a supprimé à la source une erreur d'extraction (« Stage » devenu « Stagiaire ») qui se
+        propageait jusqu'au feedback ;
+  \item \textbf{aucune correction ne supprime tout}. Le feedback V3 suppose encore que le diplôme « n'est
+        pas encore obtenu », en ignorant un champ qui dit le contraire. La règle sur les compétences
+        requises et souhaitées, respectée en V2, ne l'est plus en V3 alors que ce prompt n'a pas changé :
+        à température 0,3, une partie des écarts vient du hasard du tirage.
+\end{itemize}
+
+Nous avons aussi observé l'effet du raisonnement du modèle. Avec le raisonnement complètement coupé, le
+temps total tombait à environ 10 secondes, mais le feedback inventait un chiffre (« 60 \% de
+précision ») et un intitulé de poste. Nous avons donc gardé un raisonnement réduit pour la rédaction.
+
+\subsection{Le vérificateur à l'épreuve}
+
+Ces résultats nous ont conduits à ajouter le vérificateur automatique décrit au chapitre~\ref{chap:4}.
+Nous l'avons testé sur trois paires de démonstration : une bonne (score 81,4), une moyenne (52,6) et une
+faible (10,0), soit trois feedbacks et trois synthèses. Le tableau~\ref{tab:verificateur} liste les
+défauts trouvés à la relecture manuelle et indique s'ils ont été détectés automatiquement.
+
+\begin{table}[H]
+\centering
+\caption{Défauts trouvés à la relecture et détection par le vérificateur}
+\label{tab:verificateur}
+\small
+\begin{tabularx}{\textwidth}{@{}l X c@{}}
+\toprule
+\textbf{Texte} & \textbf{Défaut} & \textbf{Détecté} \\
+\midrule
+Bonne, synthèse & « formation en cours » alors que le CV indique seulement une année & oui (règle 1) \\
+Moyenne, feedback & nom de champ \texttt{score\_plafonne: false} recopié & oui (règle 5) \\
+Faible, feedback & « profil similaire » alors que la partie profil vaut 19,9/100 & oui (règle 6) \\
+Faible, feedback & « aucune compétence requise n'est listée » : faux, aucune n'est couverte & non \\
+Faible, feedback & « aptitude à la présentation des résultats » : absente du CV & non \\
+Bonne, feedback & conseil de mentionner un travail que le CV ne montre pas & non \\
+Bonne, feedback & conseils d'ajouter des informations déjà présentes & non \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Les règles 5 et 6 ont été écrites \emph{après} avoir vu ces défauts : leur détection ne prouve pas
+qu'elles détecteraient d'autres cas. Notre conclusion est la suivante : \textbf{les règles attrapent les
+erreurs de forme, pas les erreurs de raisonnement}. Un mot interdit, un nom de champ, un pourcentage
+inventé ou une compétence absente se repèrent par une recherche dans le texte. Une conclusion fausse
+tirée de données correctes demande de comprendre le sens de la phrase. Seul un second LLM « juge », qui
+doublerait le nombre d'appels, ou une relecture humaine pourrait la détecter. Le vérificateur reste un
+filet de sécurité gratuit, pas une garantie.
+
+L'exemple de feedback donné en annexe (figure~\ref{fig:capture-feedback}) l'illustre : il cite encore
+des titres précis de cours en ligne, malgré la règle qui demande de citer des types de ressources.
+
+\section{Test de résistance}
+
+Pour vérifier que l'application ne plante pas sur des documents difficiles, nous avons créé des cas
+extrêmes avec un script, et lancé sur chacun l'analyse complète, comme le ferait l'interface. Pour
+économiser le quota, le feedback est simulé, sauf pour le CV réel. Les résultats sont dans le
+tableau~\ref{tab:resistance}.
+
+\begin{table}[H]
+\centering
+\caption{Résultats du test de résistance (10 cas)}
+\label{tab:resistance}
+\small
+\begin{tabularx}{\textwidth}{@{}X l c c@{}}
+\toprule
+\textbf{Cas testé} & \textbf{Résultat} & \textbf{Plan B} & \textbf{Tokens} \\
+\midrule
+CV très dense (1 page, 621 mots) & score 78,3 & non & 1\,702 \\
+CV de 5 pages & score 87,0 & non & 1\,386 \\
+CV en arabe & score 63,7 & non & 251 \\
+CV presque vide (6 mots) & score 17,6 & non & 64 \\
+CV avec tableaux (PDF) & score 83,1 & non & 381 \\
+PDF corrompu & refusé, message clair & non & -- \\
+Offre très longue (2 pages) & score 28,2 & non & 442 \\
+Offre en anglais, avec jargon & score 22,3 & non & 342 \\
+CV réel (1 page dense), offre « Data Scientist Junior » & score 69,3 & non & 881 \\
+CV réel, même offre, LLM en panne (429 simulé) & score 81,9 & oui & -- \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Les 10 cas sont traités sans plantage. Le PDF corrompu est le seul refusé, avec un message qui indique
+que le fichier est illisible ou endommagé. Aucun appel réel au LLM n'a été nécessaire lors de la dernière
+exécution, car toutes les réponses étaient en cache. Les deux dernières lignes utilisent l'offre fictive
+« Data Scientist Junior », et non les offres du tableau~\ref{tab:reel}. Elles montrent une limite du plan
+B : sans le LLM, le score du CV réel sur cette offre passe de 69,3 à 81,9. Le plan B repère toutes les compétences connues du texte et n'évalue pas
+l'expérience : il est plus optimiste. Le bandeau « Analyse simplifiée » le signale à l'utilisateur.
+
+La colonne « Tokens » montre aussi pourquoi l'ancienne limite de 800 tokens posait problème : trois cas
+sur dix la dépassent.
+
+\section{Tests automatisés}
+
+\subsection{Tests unitaires}
+
+Les tests pytest vérifient chaque module séparément, sans aucun appel au LLM. Les pannes du LLM sont
+simulées par un faux client qui renvoie des réponses préparées : JSON coupé, texte vide, erreur 429,
+quota atteint, erreur réseau. Le tableau~\ref{tab:pytest} donne leur répartition. Les 67 tests passent.
+
+\begin{table}[H]
+\centering
+\caption{Répartition des 67 tests pytest}
+\label{tab:pytest}
+\small
+\begin{tabularx}{\textwidth}{@{}l c X@{}}
+\toprule
+\textbf{Fichier} & \textbf{Tests} & \textbf{Ce qui est vérifié} \\
+\midrule
+\texttt{test\_lecture.py} & 15 & formats, colonnes, texte caché, nettoyage, offres trop courtes \\
+\texttt{test\_normalisation.py} & 17 & synonymes, découpage, langues, années d'expérience, ancrage,
+complément par le dictionnaire \\
+\texttt{test\_pannes\_llm.py} & 20 & JSON coupé ou réparé, plan B, journal, feedback de secours, interface \\
+\texttt{test\_secours.py} & 5 & modèles de secours, quota journalier, options refusées \\
+\texttt{test\_verification.py} & 10 & règles du vérificateur, détection d'injection \\
+\midrule
+\textbf{Total} & \textbf{67} & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Banc de règles}
+
+Le script \texttt{tests/eval.py} applique 35 règles sur l'ensemble des données, en lisant les extractions
+en cache (0 appel). Les règles portent sur des comportements attendus, par exemple :
+\begin{itemize}
+  \item chaque CV obtient son meilleur score sur une offre de son domaine (10 règles) ;
+  \item la colonne de gauche d'un CV sur deux colonnes est lue avant celle de droite ;
+  \item le PDF scanné est lu par OCR ; l'offre trop courte est refusée ;
+  \item sur l'offre senior, le CV senior passe devant le CV junior (100,0 contre 30,0) ;
+  \item dans le CV piégé, le texte caché est ignoré, la consigne visible est détectée et son score sur
+        l'offre « Data Scientist Junior » reste normal (10,0, comme le CV web sans piège) ;
+  \item les 35 paires qui couvrent moins de 10 \% des compétences requises restent sous 20 (maximum 18,3).
+\end{itemize}
+Les \textbf{35 règles sur 35} sont réussies. La liste complète est dans \texttt{resultats/evaluation.md}. Il faut noter que les
+règles du jeu de calibrage ont été écrites après avoir vu ses scores ; seules les 5 règles du jeu de test
+constituent une vérification indépendante.
+
+\section{Performances}
+
+Le modèle principal est un modèle de raisonnement : avant d'écrire, il produit une réflexion interne qui
+prend du temps. Nous avons mesuré le temps de chaque étape sur une paire fictive, sans cache
+(tableau~\ref{tab:perf}).
+
+\begin{table}[H]
+\centering
+\caption{Temps par étape avant et après optimisation (un seul tirage par configuration)}
+\label{tab:perf}
+\small
+\begin{tabular}{@{}l c c@{}}
+\toprule
+\textbf{Étape} & \textbf{Avant} & \textbf{Après} \\
+\midrule
+Lecture du PDF & 0,01 s & 0,01 s \\
+Extractions CV et offre & 22,35 s & 3,39 s \\
+Matching (embeddings) & 0,64 s & 0,75 s \\
+Feedback : premier mot affiché & 56,76 s & 14,65 s \\
+Feedback : texte complet & 62,00 s & 26,17 s \\
+\midrule
+\textbf{Total} & \textbf{85,0 s} & \textbf{environ 30,3 s} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Le gain vient de trois réglages : les extractions en parallèle, le raisonnement coupé pour l'extraction
+et réduit pour la rédaction. Une analyse déjà en cache ne coûte que la lecture et le matching, soit moins
+d'une seconde. Le chargement du modèle e5, fait une seule fois au démarrage, prend 26,6 secondes. Ces
+temps varient selon la charge des serveurs gratuits.
+
+\section{Évaluation sur un CV réel}
+
+Les documents fictifs ont leurs limites : nous les avons écrits nous-mêmes. Nous avons donc testé le
+prototype sur le vrai CV d'un membre du binôme (« candidat réel 1 ») : une page dense, 46 compétences
+après extraction, profil junior orienté data. Nous l'avons comparé à trois offres de test réalistes,
+distinctes de nos jeux fictifs, rédigées pour ce test et collées dans l'application. Seul le CV est réel.
+Les trois offres sont un stage de Data Engineer, un stage d'ingénieur en IA générative (LLM et RAG) et un poste
+de chargé de comptabilité générale. L'ordre attendu est clair : Data Engineer, puis IA générative, puis
+comptabilité.
+
+\begin{table}[H]
+\centering
+\caption{Scores du candidat réel 1 sur trois offres de test réalistes}
+\label{tab:reel}
+\small
+\begin{tabularx}{\textwidth}{@{}l c c X@{}}
+\toprule
+\textbf{Offre} & \textbf{Score} & \textbf{Requises couvertes} & \textbf{Compétences manquantes} \\
+\midrule
+Stage Data Engineer & 86,9 & 92,9 \% & aucune requise (ELT proche) ; Spark (souhaitée) \\
+Stage IA générative (LLM, RAG) & 47,5 & 37,5 \% & LLM, LangChain ou LlamaIndex, bases vectorielles,
+Chroma, FAISS \\
+Comptabilité générale & 10,0 & 0 \% & toutes \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+L'ordre obtenu (tableau~\ref{tab:reel}) correspond à l'ordre attendu, avec des écarts nets entre les
+trois offres. Les scores intermédiaires s'expliquent :
+\begin{itemize}
+  \item pour l'offre en IA générative, le score brut était de 54,7, mais seules 37,5 \% des compétences
+        requises sont couvertes : le plafond le ramène à 47,5 ;
+  \item pour l'offre de comptabilité, aucune compétence requise n'est couverte : le score est limité à
+        10,0, alors que la partie langues est à 100.
+\end{itemize}
+
+Ce test sur un CV réel nous a aussi permis de trouver deux erreurs que les données fictives ne montraient pas. Sur
+l'offre Data Engineer, le premier score était de 83,7 :
+\begin{itemize}
+  \item l'exigence « ETL / ELT » était traitée comme une seule compétence inconnue, donc manquante,
+        même pour notre CV fictif de data engineer ;
+  \item « S3 » était manquant alors que le CV écrit « MinIO (S3) ».
+\end{itemize}
+Nous avons ajouté le découpage sur « / » (sauf pour les termes connus comme CI/CD) et les entrées ETL,
+ELT, S3 et MinIO au dictionnaire, avec un test pytest pour chaque cas. Le score est passé de 83,7 à
+\textbf{86,9}, sans aucun nouvel appel au LLM, puisque le post-traitement est refait à chaque lecture du
+cache. Sur la même offre, le CV fictif de data engineer est passé de 66,4 à 74,0.
+
+Le premier essai sur ce CV avait aussi révélé l'erreur de réponse coupée décrite au
+chapitre~\ref{chap:4}. Ce test sur un seul CV réel ne suffit pas à valider les seuils, mais il montre
+l'intérêt de confronter le prototype à un vrai CV.

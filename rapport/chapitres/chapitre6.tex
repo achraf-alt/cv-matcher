@@ -1,0 +1,85 @@
+\chapter{Limites et perspectives}
+\label{chap:6}
+
+Ce chapitre fait le point sur ce que le prototype ne sait pas encore bien faire, puis propose des pistes
+d'amélioration. Beaucoup de ces limites ont été mises en évidence par nos propres tests.
+
+\section{Limites}
+
+\subsection{Données d'évaluation}
+
+\begin{itemize}
+  \item \textbf{Des jeux de données petits et fictifs.} Le calibrage repose sur 10 CV et 8 offres écrits
+        par nous-mêmes. Ces documents utilisent souvent les mêmes mots que les offres, ce qui facilite la
+        tâche, y compris pour TF-IDF.
+  \item \textbf{Un seul CV réel.} L'ordre obtenu sur trois offres de test est le bon, mais un seul CV ne permet
+        pas de valider les seuils. Les similarités e5 sont très resserrées, avec une marge de 0,015 entre
+        fausses et vraies correspondances : ces seuils devraient être revérifiés sur de nombreux vrais CV.
+  \item \textbf{Des règles écrites après coup.} Les règles du banc d'évaluation sur le jeu de calibrage,
+        et deux règles du vérificateur, ont été écrites après avoir vu les résultats. Seul le jeu de test
+        constitue une vérification indépendante.
+  \item \textbf{Une évaluation des hallucinations limitée.} Elle porte sur peu de paires, avec un seul
+        tirage par version et une relecture faite par nous-mêmes.
+\end{itemize}
+
+\subsection{Matching}
+
+\begin{itemize}
+  \item \textbf{Un dictionnaire limité.} Il couvre 56 compétences, choisies pour les métiers de nos
+        données (data, web, Java, comptabilité). Une compétence inconnue n'est reconnue qu'à l'identique
+        ou par les embeddings, avec des seuils stricts.
+  \item \textbf{Des exigences composées mal découpées.} Le découpage sur « / » compte « ETL / ELT » comme
+        deux exigences, alors que l'offre veut souvent dire « l'un ou l'autre ». À l'inverse, les
+        exigences avec « ou » restent entières : « LangChain ou LlamaIndex » ou « FAISS ou équivalent »
+        sont cherchées telles quelles et comptées comme manquantes. Une exigence comme « Stockage objet
+        (S3, MinIO) » donne aussi trois exigences au lieu d'une.
+  \item \textbf{Un plafond sévère.} Un CV qui couvre une compétence requise sur cinq est limité à 30/100,
+        même si son profil et son expérience correspondent.
+  \item \textbf{Une expérience approximative.} Les années sont comptées jusqu'à la date du jour pour un
+        poste en cours, et les stages comptent comme de l'expérience.
+\end{itemize}
+
+\subsection{LLM et rédaction}
+
+\begin{itemize}
+  \item \textbf{Des hallucinations résiduelles.} Malgré les règles, les données explicites et le
+        vérificateur, le feedback peut encore contenir des déductions fausses. Le vérificateur ne repère
+        que des erreurs de forme.
+  \item \textbf{Un quota gratuit faible.} Environ 50 requêtes par jour et des erreurs 429 fréquentes sur
+        les modèles gratuits. Une analyse complète sans cache consomme trois appels.
+  \item \textbf{Un plan B optimiste.} Sans LLM, le score du CV réel sur l'offre fictive « Data Scientist
+        Junior » passe de 69,3 à 81,9, car toutes les compétences connues du texte sont retenues et l'expérience n'est pas évaluée.
+  \item \textbf{Des données envoyées à un service externe.} Le CV est transmis à l'API d'un fournisseur
+        de modèles. Pour un usage réel, il faudrait informer le candidat ou utiliser un modèle hébergé
+        localement.
+\end{itemize}
+
+\subsection{Lecture des documents}
+
+\begin{itemize}
+  \item \textbf{L'arabe.} Les noms d'outils écrits en caractères latins sont reconnus dans un CV en arabe,
+        mais pas les compétences écrites en arabe, car le dictionnaire est en français et en anglais.
+  \item \textbf{L'OCR.} Il est lent (plusieurs secondes par page), limité aux trois premières pages et
+        sensible à la qualité du scan.
+  \item \textbf{Word.} Les zones de texte des fichiers Word ne sont pas lues.
+\end{itemize}
+
+\section{Perspectives}
+
+À partir de ces limites, nous voyons plusieurs pistes, de la plus simple à la plus ambitieuse :
+\begin{enumerate}
+  \item \textbf{Évaluer sur de vrais CV.} Rassembler, avec l'accord des personnes, un ensemble de CV et
+        d'offres réels annotés par des recruteurs, puis recalibrer les seuils et mesurer l'accord entre le
+        classement du prototype et celui des recruteurs.
+  \item \textbf{Mieux comprendre les exigences composées.} Traiter « A ou B » comme une seule exigence
+        satisfaite par l'une des deux compétences, et « A / B » de la même façon quand l'offre l'indique.
+  \item \textbf{Enrichir le dictionnaire.} L'étendre à d'autres métiers et à l'arabe, ou le compléter
+        automatiquement à partir d'un référentiel de compétences existant.
+  \item \textbf{Un second LLM « juge ».} Faire relire le feedback par un modèle chargé de comparer chaque
+        phrase aux données, pour détecter les erreurs de raisonnement. Cela doublerait le nombre d'appels,
+        ce qui n'est pas possible avec le quota gratuit actuel.
+  \item \textbf{Un modèle local.} Héberger un modèle ouvert sur une machine de l'école supprimerait la
+        limite de quota et éviterait d'envoyer les CV à un service externe.
+  \item \textbf{Un plan B plus prudent.} Retenir seulement les compétences trouvées dans une section
+        « Compétences » du CV, et estimer l'expérience à partir des années écrites.
+\end{enumerate}

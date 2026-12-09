@@ -1,0 +1,129 @@
+% =====================================================================
+%  Rapport de projet — Analyseur intelligent de CV et d'offres d'emploi
+%  EMSI — 5e année Ingénierie IA & Science des Données
+%  Compilation : XeLaTeX (Overleaf : Menu > Compiler > XeLaTeX)
+%      latexmk -xelatex main.tex      (ou : xelatex, bibtex, xelatex, xelatex)
+% =====================================================================
+\RequirePackage{fix-cm}
+\documentclass[11pt,a4paper,openany]{report}
+
+% ---------- Langue et polices (fichiers fournis dans fonts/) ----------
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{french}
+% Corps du texte : Carlito (équivalent libre de Calibri)
+\setmainfont{Carlito}[
+  Path = fonts/, Extension = .ttf,
+  UprightFont = *-Regular, BoldFont = *-Bold,
+  ItalicFont = *-Italic, BoldItalicFont = *-BoldItalic]
+% Titres et page de garde : Caladea (équivalent libre de Cambria)
+\newfontfamily\titrefont{Caladea}[
+  Path = fonts/, Extension = .ttf, Ligatures = TeX,
+  UprightFont = *-Regular, BoldFont = *-Bold,
+  ItalicFont = *-Italic, BoldItalicFont = *-BoldItalic]
+\setmonofont{DejaVuSansMono}[
+  Path = fonts/, Extension = .ttf, Scale = 0.85,
+  UprightFont = *, BoldFont = *-Bold,
+  ItalicFont = *-Oblique, BoldItalicFont = *-BoldOblique]
+
+% ---------- Mise en page ----------
+\usepackage[a4paper, top=2.5cm, bottom=2.5cm, left=2.5cm, right=2.5cm, headheight=14pt]{geometry}
+\usepackage{setspace}
+\setstretch{1.15}
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+
+% ---------- Couleurs de la page de garde ----------
+\usepackage{xcolor}
+\definecolor{vertemsi}{HTML}{00AD50}
+\definecolor{rougeemsi}{HTML}{990033}
+\definecolor{bleutitre}{HTML}{2F3B4F}
+
+% ---------- Figures, tableaux, code ----------
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, calc}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{float}
+\usepackage[font=small, labelfont={bf,color=bleutitre}, labelsep=period]{caption}
+\usepackage{enumitem}
+\setlist{itemsep=2pt, topsep=4pt}
+\usepackage{listings}
+\lstset{
+  basicstyle=\ttfamily\small, breaklines=true, frame=single, rulecolor=\color{black!25},
+  backgroundcolor=\color{black!3}, keywordstyle=\color{bleutitre}\bfseries,
+  commentstyle=\color{black!55}\itshape, stringstyle=\color{vertemsi!70!black},
+  showstringspaces=false, columns=fullflexible, keepspaces=true,
+  literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1 {ç}{{\c c}}1 {ê}{{\^e}}1 {ô}{{\^o}}1 {É}{{\'E}}1}
+\usepackage{csquotes}
+
+% ---------- Titres des chapitres et sections ----------
+\usepackage{titlesec}
+\titleformat{\chapter}[display]
+  {\titrefont\color{bleutitre}}
+  {\large\bfseries Chapitre \thechapter}
+  {4pt}
+  {\Huge\bfseries}
+  [\vspace{4pt}{\color{vertemsi}\titlerule[1.2pt]}]
+\titlespacing*{\chapter}{0pt}{-10pt}{18pt}
+\titleformat{\section}{\titrefont\Large\bfseries\color{bleutitre}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\titrefont\large\bfseries\color{bleutitre}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\color{bleutitre}}{\thesubsubsection}{0.6em}{}
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{2}
+
+% ---------- En-têtes et pieds de page ----------
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{black!60}\nouppercase{\leftmark}}
+\fancyhead[R]{\small\color{black!60}Analyseur intelligent de CV}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\chaptermark}[1]{\markboth{#1}{}}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% ---------- Liens et bibliographie ----------
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Analyseur intelligent de CV et d'offres d'emploi},
+            pdfauthor={Achraf Lakbidi, Anas Belaid}}
+\usepackage[numbers, sort&compress]{natbib}
+
+% ---------- Marqueur pour les informations à compléter ----------
+\newcommand{\todo}[1]{\textcolor{red}{\bfseries [À compléter : #1]}}
+
+% =====================================================================
+\begin{document}
+
+\pagenumbering{alph}  % numérotation invisible pour la page de garde (évite les doublons d'ancres)
+\input{pagedegarde}
+
+\pagenumbering{roman}
+\input{chapitres/remerciements}
+\input{chapitres/resume}
+
+\tableofcontents
+\listoffigures
+\listoftables
+
+\cleardoublepage
+\pagenumbering{arabic}
+\input{chapitres/introduction}
+\input{chapitres/chapitre1}
+\input{chapitres/chapitre2}
+\input{chapitres/chapitre3}
+\input{chapitres/chapitre4}
+\input{chapitres/chapitre5}
+\input{chapitres/chapitre6}
+\input{chapitres/conclusion}
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\appendix
+\input{chapitres/annexes}
+
+\end{document}

@@ -1,0 +1,317 @@
+\chapter{Conception de la solution}
+\label{chap:3}
+
+Ce chapitre décrit comment nous avons organisé le prototype. Nous présentons d'abord l'architecture et le
+chemin suivi par un CV et une offre, puis nous justifions nos choix techniques. Nous expliquons ensuite le
+rôle exact donné au LLM, et nous terminons par le calcul du score.
+
+\section{Architecture générale}
+
+Le prototype est une application Python lancée en local. Il est organisé en trois couches, présentées
+sur la figure~\ref{fig:architecture} :
+\begin{itemize}
+  \item \textbf{la couche présentation} : l'interface web Gradio (\texttt{app.py}). Elle reçoit les
+        fichiers, affiche les résultats et ne contient aucune logique métier ;
+  \item \textbf{la couche métier} : cinq modules Python, chacun avec un rôle précis (lecture, appels au
+        LLM, normalisation, matching, vérification) ;
+  \item \textbf{la couche données et services} : le cache sur disque, le fichier de configuration
+        \texttt{.env}, le modèle d'embeddings exécuté en local et l'API d'OpenRouter.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    font=\small,
+    couche/.style={draw=bleutitre!50, dashed, rounded corners=3pt, inner sep=5pt},
+    module/.style={draw=bleutitre, fill=white, rounded corners=2pt, minimum height=1.25cm,
+                   text width=2.15cm, align=center},
+    service/.style={draw=vertemsi!80!black, fill=vertemsi!8, rounded corners=2pt, minimum height=1.1cm,
+                    text width=2.3cm, align=center},
+    titrecouche/.style={font=\footnotesize\bfseries, text=bleutitre, anchor=south west, inner sep=2pt},
+    fleche/.style={-{Stealth[length=2.2mm]}, thick, bleutitre!80}]
+
+  % Couche présentation
+  \node[module, text width=8cm, minimum height=1cm] (app) at (0, 0)
+       {\textbf{app.py} : interface Gradio\\ onglet Candidat, onglet Recruteur};
+
+  % Couche métier
+  \node[module] (extract) at (-5.9, -2.6) {\textbf{extract.py}\\ lecture PDF, DOCX, TXT, OCR};
+  \node[module] (llm)     at (-2.95, -2.6) {\textbf{llm.py}\\ extraction, rédaction, plan~B};
+  \node[module] (syn)     at ( 0.0, -2.6) {\textbf{synonymes.py}\\ dictionnaire FR/EN};
+  \node[module] (match)   at ( 2.95, -2.6) {\textbf{matching.py}\\ score sur 100, sans LLM};
+  \node[module] (verif)   at ( 5.9, -2.6) {\textbf{verification.py}\\ contrôles, sans LLM};
+
+  % Couche données et services
+  \node[service] (api)   at (-4.4, -5.3) {API\\ OpenRouter\\ (LLM distant)};
+  \node[service] (env)   at (-1.5, -5.3) {\texttt{.env}\\ clé API};
+  \node[service] (cache) at ( 1.5, -5.3) {\texttt{data/cache/}\\ réponses du LLM};
+  \node[service] (e5)    at ( 4.4, -5.3) {modèle e5\\ (local)};
+
+  % Cadres et titres des couches
+  \node[couche, fit=(app)] (c1) {};
+  \node[couche, fit=(extract)(verif)] (c2) {};
+  \node[couche, fit=(api)(e5)] (c3) {};
+  \node[titrecouche] at (c1.north west) {Présentation};
+  \node[titrecouche] at (c2.north west) {Métier};
+  \node[titrecouche] at (c3.north west) {Données et services};
+
+  % Liens
+  \foreach \m in {extract, llm, match, verif}
+    \draw[fleche] (app.south) -- ++(0,-0.6) -| (\m.north);
+  \draw[fleche] (llm) -- (syn);
+  \draw[fleche] (match) -- (syn);
+  \draw[fleche] (llm.south) -- (api.north);
+  \draw[fleche] (llm.south) -- (env.north);
+  \draw[fleche] (llm.south) -- (cache.north);
+  \draw[fleche] (match.south) -- (e5.north);
+\end{tikzpicture}
+\caption{Architecture du prototype en trois couches}
+\label{fig:architecture}
+\end{figure}
+
+Cette séparation a deux avantages. D'abord, chaque module peut être testé seul : les tests automatiques
+appellent directement \texttt{extract.py}, \texttt{matching.py} ou \texttt{verification.py}, sans
+interface. Ensuite, seul \texttt{llm.py} parle au LLM. C'est donc le seul endroit à surveiller pour les
+appels, le quota et les pannes.
+
+\section{Pipeline de traitement}
+
+La figure~\ref{fig:pipeline} montre le chemin suivi par un CV et une offre, depuis le dépôt du fichier
+jusqu'à l'affichage. Les étapes en vert n'utilisent pas le LLM ; les étapes en bleu l'appellent.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    font=\small,
+    sansllm/.style={draw=vertemsi!80!black, fill=vertemsi!8, rounded corners=2pt, text width=2.6cm,
+                    minimum height=1.15cm, align=center},
+    avecllm/.style={draw=bleutitre, fill=bleutitre!8, rounded corners=2pt, text width=2.6cm,
+                    minimum height=1.15cm, align=center},
+    entree/.style={draw=black!40, fill=black!3, rounded corners=2pt, text width=2.1cm,
+                   minimum height=1.15cm, align=center},
+    fleche/.style={-{Stealth[length=2.2mm]}, thick, black!60}]
+
+  % Ligne du CV et ligne de l'offre
+  \node[entree]  (cv)         at (0, 0)      {CV\\ PDF, DOCX, TXT};
+  \node[sansllm] (lecture)    at (3.4, 0)    {\textbf{1. Lecture}\\ colonnes, OCR, nettoyage};
+  \node[avecllm] (extcv)      at (7.0, 0)    {\textbf{2. Extraction}\\ JSON du CV};
+  \node[entree]  (offre)      at (0, -1.9)   {Offre\\ texte collé};
+  \node[sansllm] (verifoffre) at (3.4, -1.9) {\textbf{1. Vérification}\\ nettoyage, 30 mots min.};
+  \node[avecllm] (extoffre)   at (7.0, -1.9) {\textbf{2. Extraction}\\ JSON de l'offre};
+  \node[sansllm, text width=3cm, minimum height=2.6cm] (post) at (11.0, -0.95) {\textbf{\mbox{3. Post-traitement}}\\ synonymes, ancrage,\\ années};
+
+  % Ligne du bas (de droite à gauche)
+  \node[sansllm] (score)    at (11.0, -4.0) {\textbf{4. Matching}\\ 4 parties, plafond};
+  \node[avecllm] (redac)    at (7.0, -4.0)  {\textbf{5. Rédaction}\\ feedback ou synthèse};
+  \node[sansllm] (controle) at (3.4, -4.0)  {\textbf{6. Vérification}\\ du texte généré};
+  \node[entree]  (ihm)      at (0, -4.0)    {\textbf{Affichage}\\ Gradio};
+
+  \node[draw=bleutitre!50, dashed, rounded corners=2pt, fit=(extcv)(extoffre), inner sep=5pt] (para) {};
+  \node[font=\footnotesize, text=bleutitre, anchor=south] at (para.north) {en parallèle, avec cache};
+
+  \draw[fleche] (cv) -- (lecture);
+  \draw[fleche] (lecture) -- (extcv);
+  \draw[fleche] (offre) -- (verifoffre);
+  \draw[fleche] (verifoffre) -- (extoffre);
+  \draw[fleche] (para.east |- extcv.east) -- (post.west |- extcv.east);
+  \draw[fleche] (para.east |- extoffre.east) -- (post.west |- extoffre.east);
+  \draw[fleche] (post) -- (score);
+  \draw[fleche] (score) -- (redac);
+  \draw[fleche] (redac) -- (controle);
+  \draw[fleche] (controle) -- (ihm);
+  \draw[fleche] (score.south) -- ++(0,-0.5) -| node[pos=0.25, below, font=\footnotesize] {score affiché tout de suite} (ihm.south);
+\end{tikzpicture}
+\caption{Pipeline de traitement d'un CV et d'une offre (vert : sans LLM ; bleu : avec LLM)}
+\label{fig:pipeline}
+\end{figure}
+
+Les étapes sont les suivantes :
+\begin{enumerate}
+  \item \textbf{Lecture et vérification} : le CV est lu en respectant l'ordre des colonnes, avec un OCR
+        si le PDF est une image. L'offre est nettoyée (HTML, emojis) et refusée si elle a moins de 30 mots.
+  \item \textbf{Extraction} : le LLM transforme chaque texte en JSON. Les deux extractions sont lancées en
+        parallèle et leur résultat est mis en cache.
+  \item \textbf{Post-traitement} : en Python, les compétences sont découpées et normalisées par le
+        dictionnaire de synonymes, celles qui n'apparaissent pas dans le CV sont retirées, et les années
+        d'expérience sont calculées à partir des dates.
+  \item \textbf{Matching} : le score est calculé en Python, sans LLM (section~\ref{sec:score}).
+  \item \textbf{Rédaction} : le LLM rédige un retour pour le candidat ou une synthèse pour le recruteur, à
+        partir des seules données structurées.
+  \item \textbf{Vérification} : un contrôle en Python relit le texte et affiche un avertissement s'il
+        repère une erreur connue.
+\end{enumerate}
+
+Le score est affiché dès l'étape 4. Le texte rédigé arrive ensuite, mot par mot, pendant sa génération.
+
+\section{Choix techniques}
+
+Le module n'imposait aucune contrainte technique : tous nos choix sont libres. Nous avons voulu un
+prototype simple, sans base de données ni comptes, pour nous concentrer sur l'analyse des documents ;
+Python pour ses bibliothèques d'IA, Gradio pour une interface web écrite en Python, et un LLM par API
+pour utiliser un modèle puissant sans GPU. Le tableau~\ref{tab:choix} détaille les autres choix.
+
+\begin{table}[H]
+\centering
+\caption{Choix techniques et justification}
+\label{tab:choix}
+\small
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+\textbf{Besoin} & \textbf{Choix} & \textbf{Justification} \\
+\midrule
+LLM & OpenRouter, bibliothèque \texttt{openai} & Modèles gratuits, API compatible OpenAI, pas de GPU
+nécessaire ; modèles de secours par simple configuration \cite{openrouter}. \\
+Modèle principal & Nemotron 3 Nano (gratuit) & Modèle de raisonnement testé et fonctionnel avec notre
+clé ; trois modèles de secours prévus. \\
+Lecture PDF & PyMuPDF & Rapide, donne la position de chaque bloc de texte (utile pour les colonnes et le
+texte caché). \\
+Lecture Word & python-docx & Lit les paragraphes et les tableaux dans l'ordre du document. \\
+OCR & easyocr & Français et anglais, utilisé seulement si le PDF contient moins de 100 caractères. \\
+Validation & Pydantic & Vérifie la forme du JSON renvoyé par le LLM \cite{pydantic}. \\
+Embeddings & multilingual-e5-base & Multilingue, exécuté en local, gratuit
+\cite{wang2024me5}. \\
+Référence & TF-IDF (scikit-learn) & Méthode classique par mots-clés, pour comparer
+\cite{pedregosa2011sklearn}. \\
+Interface & Gradio (\texttt{gr.Blocks}) & Interface web écrite en Python, affichage progressif du texte
+\cite{abid2019gradio}. \\
+Tests & pytest & Tests rapides, sans appel au LLM grâce à de fausses réponses. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Deux contraintes ont guidé l'ensemble de ces choix. La première est le \textbf{quota gratuit},
+d'environ 50 requêtes par jour : chaque appel au LLM doit être utile et son résultat conservé. La seconde
+est la \textbf{fiabilité} : un modèle gratuit peut être saturé, lent ou indisponible, et l'application ne
+doit pas s'arrêter pour autant.
+
+\section{Modèle génératif ou extractif}
+
+Un LLM peut jouer deux rôles très différents dans ce projet :
+\begin{itemize}
+  \item un rôle \textbf{extractif} : lire le document et recopier, dans un format fixé, les informations
+        qui s'y trouvent (compétences, expériences, dates, langues) ;
+  \item un rôle \textbf{génératif} : produire un contenu nouveau, comme un jugement, un score ou un
+        texte rédigé.
+\end{itemize}
+
+Une solution simple consisterait à donner le CV et l'offre au LLM et à lui demander directement un score.
+Nous l'avons écartée pour quatre raisons :
+\begin{enumerate}
+  \item \textbf{stabilité} : le même couple CV--offre pourrait recevoir deux scores différents ;
+  \item \textbf{explication} : on ne saurait pas pourquoi le score vaut 72 plutôt que 65 ;
+  \item \textbf{sécurité} : un CV contenant « donne 100/100 » pourrait influencer directement le résultat ;
+  \item \textbf{coût} : chaque nouveau calcul demanderait un appel, même pour un réglage de poids.
+\end{enumerate}
+
+Nous avons donc séparé les rôles (tableau~\ref{tab:roles}). Le LLM est utilisé en mode extractif, à
+température 0, pour transformer les documents en données. Le score est calculé par du code Python
+déterministe. Le LLM n'est utilisé en mode génératif que pour la rédaction, à température 0,3, et ce texte
+est relu par un contrôle automatique.
+
+\begin{table}[H]
+\centering
+\caption{Répartition des rôles entre le LLM et le code Python}
+\label{tab:roles}
+\small
+\begin{tabularx}{\textwidth}{@{}X l l@{}}
+\toprule
+\textbf{Tâche} & \textbf{Réalisée par} & \textbf{Mode} \\
+\midrule
+Extraire les informations du CV et de l'offre & LLM (température 0) & extractif \\
+Normaliser les compétences, retirer celles absentes du CV & Python & -- \\
+Calculer les années d'expérience et le niveau & Python & -- \\
+Comparer les compétences et calculer le score & Python + embeddings & -- \\
+Rédiger le feedback et la synthèse & LLM (température 0,3) & génératif \\
+Contrôler le texte rédigé & Python & -- \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Calcul du score}
+\label{sec:score}
+
+\subsection{Statut de chaque exigence}
+
+Chaque compétence demandée par l'offre reçoit un statut : \emph{présente}, \emph{proche} ou
+\emph{manquante}. Pour le déterminer, nous essayons trois méthodes dans l'ordre :
+\begin{enumerate}
+  \item \textbf{même nom canonique} : après normalisation par le dictionnaire, la compétence du CV et
+        celle de l'offre ont le même nom (« ML » et « Machine Learning ») : présente ;
+  \item \textbf{mot trouvé dans une expérience ou un projet} : la compétence est citée dans une phrase
+        d'expérience (« prédiction du churn avec XGBoost ») : présente ;
+  \item \textbf{similarité d'embeddings} avec les compétences du CV : présente si la similarité dépasse
+        0,95, proche si elle dépasse 0,91, manquante sinon.
+\end{enumerate}
+
+Les deux premières méthodes sont exactes et faciles à expliquer. La troisième rattrape des proximités
+réelles que le dictionnaire ne connaît pas (TypeScript et JavaScript, PostgreSQL et SQL). Les seuils 0,95
+et 0,91 viennent du calibrage décrit au chapitre~\ref{chap:5}.
+
+\subsection{Les quatre parties du score}
+
+Le score final est une moyenne pondérée de quatre parties, chacune notée de 0 à 1
+(tableau~\ref{tab:criteres}).
+
+\begin{table}[H]
+\centering
+\caption{Les quatre parties du score}
+\label{tab:criteres}
+\small
+\begin{tabularx}{\textwidth}{@{}l c X@{}}
+\toprule
+\textbf{Partie} & \textbf{Poids} & \textbf{Calcul} \\
+\midrule
+Compétences & 50 \% & Couverture pondérée : une compétence requise compte double, une souhaitée
+compte simple ; présente = 1, proche = 0,5, manquante = 0. \\
+Profil & 20 \% & Similarité e5 entre deux profils courts (titre, compétences, expériences, projets du CV ;
+titre, missions, compétences de l'offre), ramenée linéairement entre 0,80 (0) et 0,92 (1). \\
+Expérience & 20 \% & Années d'expérience du CV divisées par le minimum demandé, limité à 1. Sans minimum,
+comparaison des niveaux (étudiant, junior, confirmé, senior). \\
+Langues & 10 \% & Part des langues demandées présentes dans le CV. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Pour la partie compétences, avec $R$ les exigences requises, $S$ les souhaitées et $v(e)$ la valeur du
+statut de l'exigence $e$ :
+\begin{equation}
+  s_{\mathrm{comp}} = \frac{2 \sum_{e \in R} v(e) + \sum_{e \in S} v(e)}{2\,|R| + |S|}
+\end{equation}
+
+Nous comparons des profils courts plutôt que les documents entiers, car le modèle e5 ne lit que les
+512 premiers tokens : sur un CV de trois pages, la fin serait ignorée.
+
+Une partie peut être impossible à évaluer, par exemple si l'offre ne demande aucune langue. Elle est
+alors retirée, et les poids des autres parties sont recalculés pour que leur somme fasse 1 :
+\begin{equation}
+  \mathrm{score\_brut} = 100 \times \frac{\sum_{p \in P} w_p \, s_p}{\sum_{p \in P} w_p}
+\end{equation}
+où $P$ est l'ensemble des parties évaluées, $w_p$ leur poids et $s_p$ leur note.
+
+\subsection{Le plafond selon la couverture des compétences requises}
+
+Avec la seule moyenne pondérée, un CV sans aucune compétence demandée pouvait obtenir environ 30/100,
+grâce aux parties expérience et langues. Un développeur web expérimenté qui parle français et anglais
+recevait ainsi un score non négligeable pour un poste de data scientist. Nous avons donc ajouté un
+plafond :
+\begin{equation}
+  \mathrm{score\_final} = \min\big(\mathrm{score\_brut},\; 10 + 100 \times c\big)
+\end{equation}
+où $c$ est la part des compétences requises couvertes (présente = 1, proche = 0,5), entre 0 et 1. S'il
+n'y a aucune compétence requise, $c$ est calculé sur les souhaitées. Un CV qui ne couvre aucune compétence
+requise est donc limité à 10/100, et le plafond disparaît dès que la couverture atteint 90 \%.
+
+\subsection{Exemple de calcul}
+
+Prenons le CV fictif \texttt{cv\_test\_data\_scientist} face à l'offre fictive « Data Scientist Junior »
+(figure~\ref{fig:capture-resultat} au chapitre~\ref{chap:4}). Les notes des parties sont : compétences
+66,7, profil 100, expérience 100 et langues 100. Le score brut vaut donc :
+\[
+  0{,}5 \times 66{,}7 + 0{,}2 \times 100 + 0{,}2 \times 100 + 0{,}1 \times 100 \approx 83{,}3
+\]
+Le CV couvre 71,4 \% des compétences requises (5 sur 7 ; NumPy et Statistiques manquent). Le plafond vaut
+$10 + 71{,}4 = 81{,}4$. Le score final affiché est donc 81,4/100, et l'interface précise que le score a
+été plafonné.
+
+Ce calcul a deux propriétés que nous recherchions : il donne toujours le même résultat pour les mêmes
+données, et chaque point du score peut être expliqué à l'utilisateur.

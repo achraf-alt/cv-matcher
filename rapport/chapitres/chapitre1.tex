@@ -1,0 +1,124 @@
+\chapter{Contexte et cahier des charges}
+\label{chap:1}
+
+Ce chapitre présente le problème que nous avons voulu traiter. Nous décrivons d'abord le tri des CV et les
+limites des outils classiques, puis nous formulons la problématique. Nous terminons par les besoins, les
+objectifs et les utilisateurs visés par le prototype.
+
+\section{Le recrutement et le tri des CV}
+
+Un recrutement commence par la publication d'une offre d'emploi. L'offre décrit le poste, les missions,
+les compétences demandées et, souvent, un niveau d'expérience, un diplôme et des langues. Les candidats
+répondent en envoyant un CV, parfois accompagné d'une lettre.
+
+Le recruteur doit ensuite comparer chaque CV à l'offre. Cette comparaison n'est pas simple :
+\begin{itemize}
+  \item les CV n'ont pas de format commun : une ou deux colonnes, tableaux, plusieurs pages, PDF ou Word,
+        parfois un document scanné ;
+  \item les candidats et les recruteurs n'utilisent pas les mêmes mots : « apprentissage automatique »,
+        « Machine Learning » et « ML » désignent la même compétence ;
+  \item une compétence peut être citée dans une liste, mais aussi au milieu de la description d'un projet
+        ou d'une expérience ;
+  \item l'offre mélange des exigences obligatoires et des compétences simplement appréciées.
+\end{itemize}
+
+Quand le nombre de candidatures est élevé, ce tri prend beaucoup de temps. Il est aussi peu régulier : deux
+lecteurs, ou le même lecteur à deux moments différents, ne jugent pas toujours un CV de la même façon.
+
+\section{Limites des ATS classiques}
+
+Pour gagner du temps, de nombreuses entreprises utilisent un logiciel de suivi des candidatures, appelé
+ATS (\emph{Applicant Tracking System}). Ces logiciels centralisent les candidatures et proposent souvent un
+filtrage automatique des CV. Lorsque ce filtrage repose sur la présence de mots-clés, il a plusieurs
+limites :
+\begin{itemize}
+  \item \textbf{synonymes et traductions} : un CV qui écrit « traitement automatique du langage » ne
+        correspond pas au mot-clé « NLP » ;
+  \item \textbf{mise en page} : un CV sur deux colonnes ou avec des tableaux peut être lu dans le désordre,
+        ce qui mélange les sections ;
+  \item \textbf{absence d'explication} : le candidat reçoit au mieux une réponse négative, sans savoir
+        quelle compétence lui manquait ;
+  \item \textbf{contournement} : un candidat peut ajouter des mots-clés en texte invisible pour passer le
+        filtre.
+\end{itemize}
+
+Les LLM changent la situation, car ils comprennent le sens d'un texte et pas seulement ses mots. Mais ils
+apportent leurs propres risques, présentés au chapitre~\ref{chap:2} : réponses inventées, résultats
+variables et sensibilité aux instructions cachées dans un document.
+
+\section{Problématique}
+
+Notre problématique est la suivante : \emph{comment construire un outil qui compare un CV à une offre
+d'emploi, explique le résultat au candidat comme au recruteur, et reste fiable malgré les défauts des
+LLM ?}
+
+Cette question se décompose en plusieurs sous-questions :
+\begin{itemize}
+  \item comment lire correctement des CV aux formats variés ?
+  \item comment reconnaître une compétence malgré les synonymes, les acronymes et les deux langues
+        (français et anglais) ?
+  \item comment obtenir un score stable et explicable, alors qu'un LLM ne donne pas toujours la même
+        réponse ?
+  \item comment limiter les inventions du LLM dans les textes rédigés ?
+  \item comment garder un outil utilisable avec un quota gratuit limité, et quand le modèle ne répond pas ?
+\end{itemize}
+
+\section{Définition des besoins}
+
+Le tableau~\ref{tab:besoins} résume les besoins que nous avons retenus. Les besoins non fonctionnels
+viennent de nos propres choix : un prototype simple, sans base de données ni gestion de comptes, pour
+nous concentrer sur l'analyse dans le temps du module, et un LLM gratuit accessible par API, pour ne pas
+dépendre d'un GPU.
+
+\begin{table}[H]
+\centering
+\caption{Besoins fonctionnels et non fonctionnels du prototype}
+\label{tab:besoins}
+\small
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+\textbf{Type} & \textbf{Besoin} \\
+\midrule
+Fonctionnel & Lire un CV au format PDF, DOCX ou TXT, y compris sur deux colonnes ou scanné. \\
+Fonctionnel & Accepter une offre collée sous forme de texte, et refuser une offre trop courte. \\
+Fonctionnel & Calculer un score sur 100, détaillé en plusieurs parties. \\
+Fonctionnel & Lister les compétences présentes, proches et manquantes, en séparant requises et souhaitées. \\
+Fonctionnel & Rédiger un retour pour le candidat (points forts, compétences à développer, conseils). \\
+Fonctionnel & Classer plusieurs CV face à une offre et rédiger une synthèse par candidat. \\
+\midrule
+Non fonctionnel & Score déterministe et explicable : le même couple CV--offre donne toujours le même score. \\
+Non fonctionnel & Limiter les appels au LLM (environ 50 requêtes par jour avec le quota gratuit). \\
+Non fonctionnel & Ne jamais bloquer l'utilisateur si le LLM ne répond pas, sauf fichier illisible. \\
+Non fonctionnel & Résister aux instructions cachées dans un CV. \\
+Non fonctionnel & Ne jamais écrire la clé API dans le code ; ne stocker aucun compte ni base de données. \\
+Non fonctionnel & Interface web simple, en français, lancée en local. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Objectifs}
+
+À partir de ces besoins, nous avons fixé les objectifs suivants :
+\begin{enumerate}
+  \item \textbf{Extraire} les informations utiles d'un CV et d'une offre sous forme de données
+        structurées et validées.
+  \item \textbf{Calculer} un score explicable sans confier le calcul au LLM.
+  \item \textbf{Expliquer} le résultat par un texte rédigé, fidèle aux données.
+  \item \textbf{Vérifier} les textes générés et signaler les erreurs repérables automatiquement.
+  \item \textbf{Évaluer} la solution de façon reproductible : jeu de calibrage, jeu de test séparé,
+        comparaison avec une méthode de référence par mots-clés (TF-IDF), tests automatisés.
+  \item \textbf{Rester utilisable} en cas de panne du LLM ou de quota épuisé.
+\end{enumerate}
+
+\section{Utilisateurs cibles}
+
+Le prototype s'adresse à deux types d'utilisateurs, qui correspondent aux deux onglets de l'interface :
+\begin{itemize}
+  \item \textbf{Le candidat} dépose son CV et colle une offre. Il veut savoir s'il correspond au poste,
+        quelles compétences lui manquent et comment mieux présenter ce qu'il sait déjà faire.
+  \item \textbf{Le recruteur} colle une offre et dépose plusieurs CV. Il veut un classement des
+        candidats, la raison de chaque score et une synthèse courte du candidat qu'il choisit.
+\end{itemize}
+
+Dans les deux cas, l'outil est une \emph{aide à la décision}. Il ne remplace pas la lecture du CV par une
+personne : il sert à gagner du temps et à rendre le tri plus régulier et plus transparent.
