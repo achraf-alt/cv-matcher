@@ -10,6 +10,19 @@ L'application compare un CV (PDF, DOCX ou TXT) à une offre d'emploi et produit 
 
 > ⚠️ Il s'agit d'un **prototype simple**, pas d'une application de production (pas de comptes, pas de base de données).
 
+📄 **Rapport complet du projet : [rapport/main.pdf](rapport/main.pdf)** (45 pages ; sources LaTeX dans `rapport/`).
+
+## Résultats principaux
+
+| Évaluation | Résultat | Détail |
+|---|---|---|
+| CV associés à une offre de leur domaine | **13 sur 13** (12 sur 13 avec la référence TF-IDF) | `resultats/evaluation.md` |
+| Banc d'évaluation | **35 règles sur 35** | `resultats/evaluation.md` |
+| Tests unitaires | **67 sur 67** | `python -m pytest tests -q` |
+| Test de résistance (CV très dense, PDF corrompu, LLM en panne…) | **10 cas sur 10** sans plantage | `resultats/resistance.md` |
+
+Ces résultats portent sur un petit jeu de documents surtout fictifs : voir les [limites connues](#limites-connues).
+
 ## Fonctionnement
 
 ```
@@ -146,6 +159,7 @@ cv-matcher/
 │   ├── resistance.md      Résultat du test de résistance
 │   ├── hallucinations.md  Évaluation des hallucinations du feedback
 │   └── performances.md    Temps par étape avant / après optimisation
+├── rapport/               Rapport du projet : main.pdf et sources LaTeX
 ├── requirements.txt       Dépendances Python
 ├── .env.example           Modèle de configuration (valeurs factices)
 └── .gitignore
@@ -175,7 +189,7 @@ Points de conception :
 - **Dictionnaire de synonymes** limité aux métiers du jeu de données (data, web, Java, comptabilité) : une compétence inconnue n'est reconnue qu'à l'identique.
 - **Plafond selon la couverture** : le score final ne dépasse pas 10 + le pourcentage de compétences requises couvertes (un CV sans aucune compétence requise reste à 10/100 au plus). Règle simple mais sévère pour un CV qui ne couvre qu'une compétence sur cinq (plafonné à 30).
 - **Hallucinations résiduelles** dans le feedback : la vérification automatique en détecte une partie (chiffres, diplôme, langues, compétences absentes), pas toutes. Voir `resultats/hallucinations.md`.
-- **Plan B (sans LLM) optimiste** : il repère toutes les compétences connues du texte et n'évalue pas l'expérience ; sur le vrai CV du jeu de test, il donne 82,5 contre 63,4 avec le LLM. Le bandeau « Analyse simplifiée » le signale.
+- **Plan B (sans LLM) optimiste** : il repère toutes les compétences connues du texte et n'évalue pas l'expérience ; sur le vrai CV du jeu de test, il donne 81,9 contre 69,3 avec le LLM. Le bandeau « Analyse simplifiée » le signale.
 - **CV en arabe** : les noms d'outils en caractères latins sont reconnus ; les compétences écrites en arabe ne le sont pas (dictionnaire en français et en anglais).
 - **OCR** lent (plusieurs secondes par page) et sensible à la qualité du scan ; les zones de texte des fichiers Word ne sont pas lues.
 - **Années d'expérience** comptées jusqu'à la date du jour pour un poste « présent » ; les stages sont comptés comme de l'expérience.
