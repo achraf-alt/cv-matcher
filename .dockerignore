@@ -1,0 +1,15 @@
+# Fichiers jamais copiés dans l'image Docker
+
+# Secrets et données personnelles
+.env
+data/test/cvs/CV_Achraf_Lakbidi_PFE.pdf
+data/cache
+data/logs
+
+# Fichiers inutiles pour lancer l'application
+.venv
+.git
+**/__pycache__
+**/.pytest_cache
+rapport/
+rapport_overleaf.zip

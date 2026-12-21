@@ -1,0 +1,10 @@
+services:
+  app:
+    build: .
+    ports:
+      - "7860:7860"
+    # Clé API et modèles : lus au démarrage, jamais copiés dans l'image
+    env_file: .env
+    # Le cache et les logs restent sur la machine, hors de l'image
+    volumes:
+      - ./data:/app/data
