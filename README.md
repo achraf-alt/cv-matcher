@@ -95,6 +95,8 @@ Puis ouvrir **http://127.0.0.1:7860** dans un navigateur.
 
 ## Lancer avec Docker
 
+> **Version en test**
+
 Seul **Docker Desktop** est nécessaire (démarré) : ni Python ni bibliothèque à installer.
 
 ```powershell
